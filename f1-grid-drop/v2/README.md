@@ -1,6 +1,6 @@
 # F1 Bezerk v2.0 (realism upgrade, in progress)
 
-- **v2.0 live page:** https://claude.ai/artifact/51RaQNnxXYXN9voVZQa2Vx (a new page with its own betting pool)
+- **v2.0 live page:** https://claude.ai/artifact/51RaQNnxXYXN9voVZQa2Vx (a new page; it still has the betting pool until it is republished with round 9)
 - **v1.0 is locked:** `../index.html` and `../releases/F1-Bezerk-v1.0/`, live at https://claude.ai/artifact/T78SFRzPEEh7yYV2BaSAXJ
 
 ## What's new in v2.0 (phase 1)
@@ -17,6 +17,15 @@
 - **Safe fallback:** if the textures don't load, the v1.0 look stays.
 - **Size:** the textures are about 1.8 MB in `assets/`.
 
+## v2.0 round 9 (betting removed, phone remote, graphics tier)
+
+1. **Betting is gone.** The BETS tab, the betting slip, the results betting box, the points pool and the shared leaderboard database are removed. The race, results, SEASON and championship scoring are unchanged.
+2. **Phone remote instead:** a PHONES tab replaces BETS. Phones (`#phone` or the old `#bet` link) pick a nickname, tap a driver to open that driver's cockpit view, and send cheers. Only the live room and the user name are used now. The 🔊 HEAR IT speech is removed with the betting slip.
+3. **Quality tier for strong graphics cards:** the page reads the graphics card name. On an NVIDIA GeForce, AMD Radeon RX or Pro, Apple M-series or Intel Arc card it uses a 4096-pixel sun shadow map (was 2048) and 16× texture filtering (was 8×). Other cards, including Intel integrated graphics, keep today's settings. Software renderers are treated as not strong.
+4. **Character set:** the page now declares UTF-8 itself, so text isn't garbled when served by a plain local server.
+
+Tested in a desktop browser on a local server (software rendering): the page loads with no console errors and no betting parts, the phone remote lists drivers and opens the cockpit view with BACK TO DRIVERS, and a race ends with scoring and results. Not tested: the strong-graphics tier on a real graphics card (this computer has none to test with, so I can't say how it looks or runs), a real phone receiving live race data from the host, and a republish to claude.ai. The live page still has the old behaviour until it is republished. On republishing, the page needs only the room and user capabilities (the database and speech ones are no longer used).
+
 ## v2.0 round 8 (fixes)
 
 1. **Cars in the T-rex's mouth:** a car the T-rex grabs is now held crosswise in the middle of its mouth and follows the head, wherever the dinosaur is facing. Before, it was placed next to the jaw hinge with a fixed sideways offset, so on the road T-rex (which faces across the track) the car hung beside the head instead of in the mouth.
@@ -25,7 +34,7 @@
 
 Tested in a desktop browser on a local server, by forcing a T-rex catch and by pushing the camera far below the road. Not re-tested: a full race on the live page, the phone replay camera on a real phone, and the kicker jump (it isn't part of the road profile, so a camera could still dip under it).
 
-**Running it locally on Windows:** the page has no character-set tag of its own, and Python's plain `http.server` doesn't send one, so text can look garbled (for example `Connectingâ€¦`). Serve it with a UTF-8 header, or publish it to claude.ai, which adds the tag.
+**Running it locally on Windows:** before round 9 the page had no character-set tag, so Python's plain `http.server` showed garbled text (for example `Connectingâ€¦`). Round 9 added the tag, so this no longer needs a special server.
 
 ## v2.0 round 7
 
@@ -196,24 +205,21 @@ A typical race takes 30 to 40 seconds.
 - Marshals lift crashed cars clear after a few seconds.
 - Like F1, the race closes 15 seconds after the winner finishes. Cars still running are listed as DNF.
 
-## Shared betting from phones
+## Phone remote (cockpit watch and cheers)
 
-- **The race screen** (the owner's computer or TV) is the host. It opens betting for each race, locks picks at lights out, scores the race and keeps the leaderboard in the page's shared database. Only the owner or an Editor can write there.
-- **Friends** open the page's link with `#bet` added to the end. That loads a light betting slip without the 3D race. They tap a driver, and the pick travels through the page's live room. They can change it until lights out.
-- **Everyone sees** the live picks, the locked picks, the latest result and the leaderboard.
-- **Race conditions on the slip:** the drop angle plus rain, showers, stampede, moon gravity, night, giant car, backwards and chaos, as tags. For rain and moon gravity, Rex and Priya add a short exchange, and a combined one when both are on. It updates live as the host changes settings. A 🔊 HEAR IT button reads the exchange aloud: Claude voices where the platform offers them (two different voices), otherwise the phone's own voices. Tap again to stop.
-- **Cheering:** friends tap 👏 🔥 😱 🦖 or 🏁 on the slip. The emoji floats up the race screen with their name (or "A fan"). Only those five emoji are accepted, and names are shown as plain text.
-- **Totals** carry over between races until the host presses NEW SESSION.
+Betting was removed in round 9. The phone side is now a remote, with no picks, points or shared database.
+
+- **The race screen** (the owner's computer or TV) is the host. It broadcasts the race to phones through the page's live room.
+- **Friends** open the page's link with `#phone` added to the end (the old `#bet` link still works). That loads a light page without the 3D race. They enter a nickname, then tap a driver to watch that driver's cockpit view, with a BACK TO DRIVERS button.
+- **Cheering:** friends tap 👏 🔥 😱 🦖 or 🏁. The emoji floats up the race screen with their name (or "A fan"). Only those five emoji are accepted, and names are shown as plain text.
+- **PHONES tab** on the race screen: explains how to share the page and how phones join. It doesn't list who is connected.
 - **Requirements:** each friend needs a claude.ai account and an invitation to the page from the owner (Share menu, invite by email), and must be signed in. People arriving by a public link can't join the live room.
-- **Fallback:** when the shared features aren't available, for example a downloaded copy of the page, the BETS tab falls back to pass-and-play on one screen.
+- **Fallback:** when the shared features aren't available, for example a downloaded copy of the page, the PHONES tab says so and the race itself works as normal.
 
-## Betting pool (one screen) and season
+## Season
 
-- **BETS tab (pass-and-play):** add any number of players. Each picks a winner before the start; picks lock at lights out.
-- **Scoring:** winner 10 points, podium (2nd or 3rd) 3 points, and double for a long shot (a driver who started 11th or lower).
-- **Totals:** they carry over between races until you press **NEW SESSION**, which zeroes the points but keeps the names. LUCKY DIP picks for anyone who hasn't chosen.
 - **SEASON tab:** F1 points (25, 18, 15, 12, 10, 8, 6, 4, 2, 1) and wins across races, with RESET SEASON. The SEASON grid order puts the points leader on pole.
-- **Storage:** both are saved in this browser only, so they survive a reload but aren't shared with other devices. Resets need a second tap to confirm.
+- **Storage:** it is saved in this browser only, so it survives a reload but isn't shared with other devices. Resets need a second tap to confirm.
 
 ## More modes
 

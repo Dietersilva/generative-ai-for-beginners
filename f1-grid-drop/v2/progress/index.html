@@ -88,7 +88,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
         <div class="lap-h"><span class="tag">v1.0</span><h3>The starting grid</h3></div>
         <ul>
           <li>22 cars of the 2026 grid, no engines, a 0.9 km mountain course, real-time physics.</li>
-          <li>Chaos obstacles, dinosaurs, two hosts calling the race, replays, betting from phones with live cheering, season points and all-time records.</li>
+          <li>Chaos obstacles, dinosaurs, two hosts calling the race, replays, a phone remote with cockpit views and live cheering, season points and all-time records.</li>
           <li>Physics made about 3.5× faster; showers, stampede, donuts and fireworks, LIVE pop-ups, T-rexes that eat cars and a pterodactyl that snatches one.</li>
         </ul>
         <div class="shots">
@@ -186,7 +186,18 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
       </article>
 
       <article class="lap now">
-        <div class="lap-h"><span class="tag">v2.0 · round 8 · now</span><h3>Fixes: T-rex mouth, cameras under the track</h3></div>
+        <div class="lap-h"><span class="tag">v2.0 · round 9 · now</span><h3>Betting removed, phone remote, sharper on strong graphics cards</h3></div>
+        <ul>
+          <li>Betting is gone: no BETS tab, no slip, no points pool, no shared leaderboard. Race scoring, SEASON and the championship are unchanged.</li>
+          <li>Phones now act as a remote: pick a nickname, tap a driver to watch from their cockpit (with a BACK TO DRIVERS button), and send cheers. The link ends in <code>#phone</code> (the old <code>#bet</code> still works). A PHONES tab on the race screen explains how to share it.</li>
+          <li>On a strong graphics card (NVIDIA GeForce, AMD Radeon RX or Pro, Apple M-series, Intel Arc) shadows are twice as sharp and textures are filtered at 16×. Other cards keep today's settings.</li>
+          <li>The page declares its own character set, so text is no longer garbled on a plain local server.</li>
+        </ul>
+        <p style="margin:10px 0 0;font-size:13px;opacity:.75">Not yet published to the live page. Tested in a desktop browser without a graphics card; the sharper-shadow tier and live phone data were not tested.</p>
+      </article>
+
+      <article class="lap">
+        <div class="lap-h"><span class="tag">v2.0 · round 8</span><h3>Fixes: T-rex mouth, cameras under the track</h3></div>
         <ul>
           <li>A car caught by a T-rex is now held crosswise in the middle of its mouth and follows the head. Before, it hung beside the jaw.</li>
           <li>Cameras can no longer sink under the road deck or the hillside, which showed only black. It covers every camera, the replay camera and the phone replay camera.</li>
@@ -201,7 +212,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
   <aside class="note">
     <h3>Opening the downloaded copy</h3>
     <p>Browsers block a page opened straight from a file from using images in 3D, so the downloaded copy shows the simpler scenery. For the full look, play the live page, or run a small local web server in the folder (<code>python3 -m http.server</code>) and open http://localhost:8000.</p>
-    <p>If the address ends in <code>#bet</code>, that is the phone betting slip, not the race.</p>
+    <p>If the address ends in <code>#phone</code> (or the older <code>#bet</code>), that is the phone remote, not the race.</p>
   </aside>
 
   <section aria-labelledby="next" style="display:grid;gap:14px">
