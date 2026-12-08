@@ -2194,7 +2194,7 @@ async function buildCommScript(R, meta){
     add(t0, 1, "L", 1, pick("hello", [`Welcome to ${race}! ${fullName(grid[0])} on pole, ${surname(grid[1])} alongside.`, `Hello and welcome to ${race}. ${surname(grid[0])} starts from pole, ${surname(grid[1])} next to him.`]));
     const w = wxAt(lo); const front = grid.slice(0, 3).map(D => ({D, ty: tyreAt(D, 1)})).filter(x => x.ty);
     let tyreLine = "";
-    if (front.length === 3) { const cs = new Set(front.map(x => x.ty.c)); tyreLine = cs.size === 1 ? `The top three all start on the ${TYRE[front[0].ty.c] || front[0].ty.c.toLowerCase()}.` : `Interesting on tyres: ${front.map(x => `${surname(x.D)} on the ${TYRE[x.ty.c] || x.ty.c.toLowerCase()}`).join(", ")}.`; }
+    if (front.length === 3 && front.every(x => x.ty && x.ty.c)) { const cs = new Set(front.map(x => x.ty.c)); tyreLine = cs.size === 1 ? `The top three all start on the ${TYRE[front[0].ty.c] || front[0].ty.c.toLowerCase()}.` : `Interesting on tyres: ${front.map(x => `${surname(x.D)} on the ${TYRE[x.ty.c] || x.ty.c.toLowerCase()}`).join(", ")}.`; }
     const wl = w ? (w[3] > 0 ? `It's wet out there, track temperature just ${Math.round(w[2])} degrees.` : `Air temperature ${Math.round(w[1])} degrees, the track at ${Math.round(w[2])}.`) : "";
     add(t0 + .2, 1, "A", 0, [wl, tyreLine].filter(Boolean).join(" "));
   }

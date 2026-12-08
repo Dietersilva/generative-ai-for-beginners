@@ -185,6 +185,13 @@ put on hold.
   make_classic_site.py for how the Classic page is made); new artifact; weekend update tasks created once the 2027 calendar is
   confirmed (scheduled set-up task on 20 Feb 2027).
 
+### 2026 finished — 8 Dec 2026 (version 49)
+- Las Vegas, Qatar and Abu Dhabi (races + qualifying) voiced with Piper (509 clips, all decode in Chromium), qualifying
+  telemetry, official extras, previews removed. Final 2026: ANT 442 (champion, 10 wins), VER 341, RUS 294, NOR 284, HAM 283;
+  Mercedes 736 — identical to OpenF1's official standings. Online 253 MiB / 502 files (the 256 limit is MiB).
+- Fixed: the commentary builder crashed when the feed had no starting tyre compound (Abu Dhabi); commscript_all.js now waits
+  for a complete script. The 2023–2026 edition is now LOCKED.
+
 ## 4. How it is built (architecture)
 
 **Data source:** OpenF1 API (`api.openf1.org/v1`): sessions, meetings, drivers, laps, location (GPS,
