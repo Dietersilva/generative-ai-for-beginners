@@ -17,6 +17,9 @@ A new game, built from scratch. Only the cars and the 22 drivers come from F1 Be
 - The King is kept on the device between visits (with the date and number of defences), wears a gold crown on the car and a gold name tag, and sits out the tournament until the challenge.
 - The right-hand board shows every stage. **Fast ×3** (or F) speeds up a heat.
 
+## Phones
+- On a phone the race gets the screen: a slim top strip (title, stage, King, timer), a small lineup you can tap to fold away, and one bottom bar with the main button, a camera button that cycles the views, ×3 and More. More opens the other buttons and the tournament board. In portrait the view widens so the whole road still fits across.
+
 ## Round 1
 - Qualifying heats with times on a board; the best 10 times ever are kept on the device.
 - Cameras: Auto (low corner cameras, crash replays from the side, the photo-finish camera), Corner, Chase, Heli, Gate. Keys 1 to 5.
