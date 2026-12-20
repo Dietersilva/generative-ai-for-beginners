@@ -17,6 +17,12 @@ A new game, built from scratch. Only the cars and the 22 drivers come from F1 Be
 - The King is kept on the device between visits (with the date and number of defences), wears a gold crown on the car and a gold name tag, and sits out the tournament until the challenge.
 - The right-hand board shows every stage. **Fast ×3** (or F) speeds up a heat.
 
+## Round 3: the model town
+- About 90 buildings line the road: chalets at the start, a gas station and shops round the hairpin, a main street of shops through the S-bends, a church and a hotel at the split, barns at the bottom of the drop and a high street down the finish straight.
+- Shops have striped awnings and signs (Bakery, Diner, Grocer, Bank, Ice Cream and more). Town buildings sit on sidewalks with townspeople standing out front; some houses have a parked car.
+- Plastic toy dinosaurs watch the race: a T-rex in the middle of the hairpin and more on the hillsides.
+- The town is merged into a handful of meshes so phones keep up. Cars thrown off the mountain can land on roofs.
+
 ## Phones
 - On a phone the race gets the screen: a slim top strip (title, stage, King, timer), a small lineup you can tap to fold away, and one bottom bar with the main button, a camera button that cycles the views, ×3 and More. More opens the other buttons and the tournament board. In portrait the view widens so the whole road still fits across.
 

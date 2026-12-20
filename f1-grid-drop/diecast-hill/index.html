@@ -370,6 +370,15 @@ function groundH(x, z) {
   const ix = Math.min(Math.floor(fx), NX - 2), iz = Math.min(Math.floor(fz), NZ - 2), tx = fx - ix, tz = fz - iz, H = (a, b) => HGT[b*NX + a];
   return lerp(lerp(H(ix, iz), H(ix + 1, iz), tx), lerp(H(ix, iz + 1), H(ix + 1, iz + 1), tx), tz);
 }
+const OCC = new Float32Array(NX*NZ), SWH = new Float32Array(NX*NZ).fill(-1e9); // building tops and sidewalk tops on the terrain grid
+function cellsIn(cx, cz, yaw, w, d, pad, fn) { const r = Math.hypot(w, d)/2 + pad, ca = Math.cos(yaw), sa = Math.sin(yaw);
+  for (let iz = Math.max(0, Math.floor((cz - r - TB.z0)/SP)); iz <= Math.min(NZ - 1, Math.ceil((cz + r - TB.z0)/SP)); iz++)
+    for (let ix = Math.max(0, Math.floor((cx - r - TB.x0)/SP)); ix <= Math.min(NX - 1, Math.ceil((cx + r - TB.x0)/SP)); ix++) {
+      const x = TB.x0 + ix*SP - cx, z = TB.z0 + iz*SP - cz, lx = x*ca - z*sa, lz = x*sa + z*ca; // into the building's frame
+      if (Math.abs(lx) <= w/2 + pad && Math.abs(lz) <= d/2 + pad) fn(iz*NX + ix); } }
+function obstH(x, z) { const fx = clamp(Math.round((x - TB.x0)/SP), 0, NX - 1), fz = clamp(Math.round((z - TB.z0)/SP), 0, NZ - 1); return Math.max(groundH(x, z), OCC[fz*NX + fx] || -1e9); }
+function walkH(x, z) { const fx = clamp(Math.round((x - TB.x0)/SP), 0, NX - 1), fz = clamp(Math.round((z - TB.z0)/SP), 0, NZ - 1); return Math.max(groundH(x, z), SWH[fz*NX + fx]); }
+function reserve(x, z, r) { cellsIn(x, z, 0, r*2, r*2, 0, i => { if (!OCC[i]) OCC[i] = -1; }); } // keeps the town off a spot (signs, flags, the start house)
 function nearRoad(x, z) { const fx = clamp(Math.round((x - TB.x0)/SP), 0, NX - 1), fz = clamp(Math.round((z - TB.z0)/SP), 0, NZ - 1); return NEAR[fz*NX + fx]; }
 
 const world = new THREE.Group(); scene.add(world);
@@ -451,10 +460,151 @@ const CORNERS = (() => { const L = [], at = (s, d, h, span = 40) => L.push({ s, 
   L.forEach(cn => cn.P = camSpot(cn.s, cn.d, cn.h)); return L; })();
 function camSpot(s, d, h) { // the preferred side unless the hill there is higher than the road, then the other side; always above the ground
   const ry = frameAt(s).P.y; let best = null;
-  for (const sd of [1, -1]) { const p = roadPoint(s, sd*d, h), gy = groundH(p.x, p.z), over = gy - ry; if (!best || (best.over > .6 && over < best.over - .5)) best = { p, gy, over }; }
+  for (const sd of [1, -1]) { const p = roadPoint(s, sd*d, h), gy = obstH(p.x, p.z), over = gy - ry; if (!best || (best.over > .6 && over < best.over - .5)) best = { p, gy, over }; }
   best.p.y = Math.max(best.p.y, best.gy + 1.4); return best.p; }
 const FINISH_CAM = camSpot(track.finish - 3, HALF + 7, 11), FINISH_WIDE = camSpot(track.finish + 14, HALF + 8, 6);
 const clearOfCams = (x, z, r = 6) => !CORNERS.some(cn => (cn.P.x - x)**2 + (cn.P.z - z)**2 < r*r);
+
+/* ---------- the model town: houses, shops, a hotel, a church, a gas station, barns and chalets along the road,
+   townspeople on the sidewalks, parked cars and plastic toy dinosaurs. Everything is merged into a few meshes so a phone keeps up. ---------- */
+const TOWN = { figs: [], n: 0 };
+const PRISM = (() => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([ // a gable roof: unit size, ridge along x, base at y = 0
+  -.5, 0, .5, -.5, 1, 0, -.5, 0, -.5,   .5, 0, -.5, .5, 1, 0, .5, 0, .5,
+  -.5, 0, .5, .5, 0, .5, .5, 1, 0,   -.5, 0, .5, .5, 1, 0, -.5, 1, 0,
+  .5, 0, -.5, -.5, 0, -.5, -.5, 1, 0,   .5, 0, -.5, -.5, 1, 0, .5, 1, 0], 3)); g.computeVertexNormals(); return g; })();
+const T_CONE4 = new THREE.ConeGeometry(.71, 1, 4), T_CYL = new THREE.CylinderGeometry(.5, .5, 1, 10), T_SPH = new THREE.SphereGeometry(.5, 12, 9), T_CONE = new THREE.ConeGeometry(.5, 1, 10);
+const SHOP_NAMES = ["BAKERY", "DINER", "GARAGE", "HOTEL", "CAFE", "TOY SHOP", "PIZZA", "BANK", "GAS", "GROCER", "BARBER", "BOOKS", "ICE CREAM", "PHARMACY", "DINO PARK", "POST OFFICE"];
+const SIGN_COL = ["#c8202a", "#2f6fd6", "#1aa35a", "#14161c", "#f5c518", "#7a3fb8", "#e8661c", "#0d6b6b"];
+const SIGN_TEX = canvasTex(1024, 1024, (x, w, h) => { SHOP_NAMES.forEach((t, i) => { const cx = (i % 2)*512, cy = Math.floor(i/2)*128, bg = SIGN_COL[i % SIGN_COL.length];
+  x.fillStyle = bg; x.fillRect(cx, cy, 512, 128); x.strokeStyle = bg === "#f5c518" ? "#14161c" : "#fff"; x.lineWidth = 8; x.strokeRect(cx + 8, cy + 8, 496, 112);
+  x.fillStyle = bg === "#f5c518" ? "#14161c" : "#fff"; x.font = "800 74px 'Saira Condensed', 'Arial Narrow', sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(t, cx + 256, cy + 68); }); });
+const hex = h => new THREE.Color(h);
+const WALLS = [0xf1e4c8, 0xe9c9a6, 0xcfe0e8, 0xf2d0d0, 0xd8e8c8, 0xf6efe2, 0xe8d7a8, 0xc9c3e6].map(hex), ROOFS = [0x8e3b2e, 0x5a4a42, 0x3f5a6e, 0xa0522d, 0x4f6b3a].map(hex);
+const GLASS = hex(0x2c3e52), DOORC = hex(0x5b3a22), STONE = hex(0x9c968a), WHITE = hex(0xf4f2ec), WOOD = hex(0x8a5a33), DARK = hex(0x2b2f38), SIDEWALK = hex(0xc4bfb3);
+function bPart(L, geo, x, y, z, sx, sy, sz, c, rx = 0, ry = 0, rz = 0) { L.push({ geo, m: partMatrix(x, y, z, rx, ry, rz, sx, sy, sz), c }); }
+function windowsOn(L, w, d, h, R, doorX = null) { // dark glass with a white sill on the front and both sides, one row per floor
+  for (let y = 1.6; y < h - .7; y += 2.3) {
+    const nf = Math.max(1, Math.floor(w/2.2)); for (let i = 0; i < nf; i++) { const x = -w/2 + (i + .5)*w/nf; if (doorX !== null && y < 2.5 && Math.abs(x - doorX) < 1.1) continue;
+      bPart(L, unitBox, x, y, d/2 + .04, .95, 1.15, .08, GLASS); bPart(L, unitBox, x, y - .66, d/2 + .08, 1.1, .12, .16, WHITE); }
+    const ns = Math.max(1, Math.floor(d/2.6)); for (let i = 0; i < ns; i++) { const z = -d/2 + (i + .5)*d/ns; for (const sx of [-1, 1]) bPart(L, unitBox, sx*(w/2 + .04), y, z, .08, 1.15, .95, GLASS); } } }
+function makeBuilding(kind, R) { // parts in the building's own frame: front faces +z (the road), ground at y = 0
+  const L = [], signs = []; let w, d, h, top;
+  const wall = WALLS[Math.floor(R()*WALLS.length)], roof = ROOFS[Math.floor(R()*ROOFS.length)];
+  if (kind === "house" || kind === "chalet") {
+    w = 5 + R()*2.5; d = 5 + R()*1.8; h = kind === "chalet" ? 3.4 + R()*.8 : 3.6 + R()*1.8; const rh = kind === "chalet" ? 3.2 : 2 + R()*.8;
+    const wc = kind === "chalet" ? WOOD.clone().offsetHSL(0, 0, (R() - .5)*.1) : wall;
+    bPart(L, unitBox, 0, h/2, 0, w, h, d, wc); bPart(L, PRISM, 0, h, 0, w + .7, rh, d + .9, kind === "chalet" ? hex(0x4a3a30) : roof);
+    bPart(L, unitBox, -w*.22, .95, d/2 + .04, .95, 1.9, .08, DOORC); windowsOn(L, w, d, h, R, -w*.22);
+    bPart(L, unitBox, w*.25, h + rh*.55, -d*.15, .6, rh*.9, .6, hex(0x7d5a4a)); // chimney
+    if (kind === "chalet") bPart(L, unitBox, 0, 2.6, d/2 + .5, w*.8, .12, 1, WOOD); // balcony
+    top = h + rh;
+  } else if (kind === "shop") {
+    w = 7 + R()*2.2; d = 6; h = 4.6 + R()*1.8; const awn = hex([0xc8202a, 0x2f6fd6, 0x1aa35a, 0xe8661c, 0x7a3fb8][Math.floor(R()*5)]);
+    bPart(L, unitBox, 0, h/2, 0, w, h, d, wall); bPart(L, unitBox, 0, h + .15, 0, w + .3, .3, d + .3, DARK); bPart(L, unitBox, 0, h + .55, d/2, w + .3, .5, .2, wall);
+    bPart(L, unitBox, -w*.12, 1.35, d/2 + .04, w*.6, 1.9, .08, GLASS); bPart(L, unitBox, w*.33, 1.05, d/2 + .04, 1.1, 2.1, .08, DOORC);
+    const ns = 6; for (let i = 0; i < ns; i++) bPart(L, unitBox, -w/2 + (i + .5)*w/ns, 2.75, d/2 + .75, w/ns + .01, .08, 1.6, i % 2 ? WHITE : awn, .35, 0, 0); // striped awning
+    if (h > 5.4) for (let i = 0; i < 3; i++) bPart(L, unitBox, -w/2 + (i + .5)*w/3, h - 1.1, d/2 + .04, 1, 1, .08, GLASS);
+    signs.push({ slot: Math.floor(R()*SHOP_NAMES.length), x: 0, y: h - (h > 5.4 ? 2.25 : 1.05), z: d/2 + .1, w: Math.min(w*.7, 5), h: 1.1 }); top = h + .8;
+  } else if (kind === "hotel") {
+    w = 9; d = 7; h = 9 + R()*2; bPart(L, unitBox, 0, h/2, 0, w, h, d, wall); bPart(L, unitBox, 0, h + .15, 0, w + .3, .3, d + .3, DARK);
+    bPart(L, unitBox, 0, 1.2, d/2 + .04, 2.4, 2.4, .08, GLASS); bPart(L, unitBox, 0, 2.6, d/2 + .9, 3.4, .12, 1.8, hex(0xc8202a)); windowsOn(L, w, d, h, R, 0);
+    for (const x of [-2.2, 2.2]) bPart(L, unitBox, x, h + 1, d/2 - .6, .12, 1.6, .12, DARK);
+    signs.push({ slot: 3, x: 0, y: h + 1.4, z: d/2 - .5, w: 5, h: 1.25 }); top = h + 2.1;
+  } else if (kind === "church") {
+    w = 6.5; d = 10; h = 5.2; const wc = hex(0xf6efe2);
+    bPart(L, unitBox, 0, h/2, -1, w, h, d, wc); bPart(L, PRISM, 0, h, -1, w + .6, 3, d + .6, roof, 0, Math.PI/2, 0);
+    bPart(L, unitBox, 0, 5.5, d/2 - 1.2, 2.8, 11, 2.8, wc); bPart(L, T_CONE4, 0, 13.6, d/2 - 1.2, 2.9, 5.2, 2.9, roof, 0, Math.PI/4, 0);
+    bPart(L, unitBox, 0, 1.3, d/2 + .2, 1.4, 2.6, .1, DOORC); bPart(L, T_CYL, 0, 8.4, d/2 + .2, 1.2, .1, 1.2, WHITE, Math.PI/2, 0, 0);
+    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) bPart(L, unitBox, sx*(w/2 + .04), 2.6, -4 + i*2.4, .08, 2.2, .8, GLASS); top = 16;
+  } else if (kind === "gas") {
+    w = 9; d = 8; h = 3.2;
+    bPart(L, unitBox, 0, 4.2, 1.2, 8.5, .45, 5, WHITE); bPart(L, unitBox, 0, 4.5, 1.2, 8.6, .25, 5.1, hex(0xc8202a));
+    for (const [x, z] of [[-3.6, -.8], [3.6, -.8], [-3.6, 3.2], [3.6, 3.2]]) bPart(L, unitBox, x, 2, z, .3, 4, .3, WHITE);
+    for (const x of [-1.5, 1.5]) { bPart(L, unitBox, x, .8, 1.2, .8, 1.6, .5, hex(0xc8202a)); bPart(L, unitBox, x, 1.25, 1.46, .5, .4, .04, GLASS); }
+    bPart(L, unitBox, 0, h/2, -2.6, 6, h, 2.8, wall); bPart(L, unitBox, 0, 1.3, -1.16, 3, 1.8, .08, GLASS);
+    signs.push({ slot: 8, x: 0, y: 4.2, z: 3.73, w: 3.2, h: .42 }); top = 4.8;
+  } else { // barn
+    w = 7; d = 8; h = 4.2; const red = hex(0xa8322a);
+    bPart(L, unitBox, 0, h/2, 0, w, h, d, red); bPart(L, PRISM, 0, h, 0, w + .6, 3, d + .6, hex(0x3d3a36), 0, Math.PI/2, 0);
+    bPart(L, unitBox, 0, 1.6, d/2 + .04, 3, 3.2, .08, hex(0x6e1f19)); bPart(L, unitBox, 0, 1.6, d/2 + .09, 3.2, .18, .04, WHITE, 0, 0, .82); bPart(L, unitBox, 0, 1.6, d/2 + .09, 3.2, .18, .04, WHITE, 0, 0, -.82); top = h + 3;
+  }
+  return { L, signs, w, d, top };
+}
+function dinoParts(kind, col) { // plastic toy dinosaurs built from rounded pieces, facing +z
+  const L = [], c = hex(col), belly = c.clone().offsetHSL(0, -.1, .12), eye = hex(0x111111);
+  if (kind === "rex") {
+    bPart(L, T_SPH, 0, 3.6, 0, 2.4, 2.6, 4.2, c, -.35, 0, 0); bPart(L, T_CONE, 0, 3, -3.6, 1.6, 4.6, 1.6, c, -1.95, 0, 0);
+    bPart(L, T_SPH, 0, 5.6, 1.9, 1.3, 1.5, 1.3, c); bPart(L, T_SPH, 0, 6.3, 3, 1.5, 1.2, 2.4, c); bPart(L, T_SPH, 0, 5.7, 3.1, 1.2, .6, 2.1, belly);
+    for (const sx of [-1, 1]) { bPart(L, T_SPH, sx*.55, 6.6, 3.9, .25, .25, .25, eye); bPart(L, T_CYL, sx*.9, 1.4, -.3, .7, 2.8, .7, c, .2, 0, 0); bPart(L, unitBox, sx*.9, .2, .3, .9, .4, 1.6, c);
+      bPart(L, T_CYL, sx*.9, 4, 2.1, .25, 1.2, .25, c, 1.1, 0, 0); }
+    bPart(L, T_SPH, 0, 3.5, .9, 1.9, 2, 2.6, belly);
+  } else { // long neck
+    bPart(L, T_SPH, 0, 4.2, 0, 3.2, 3, 5.6, c); bPart(L, T_CONE, 0, 3.8, -5.2, 1.8, 6, 1.8, c, -1.75, 0, 0);
+    bPart(L, T_CYL, 0, 8.2, 3.6, 1, 7.4, 1, c, .55, 0, 0); bPart(L, T_SPH, 0, 11.4, 5.6, 1.2, 1, 1.9, c);
+    for (const sx of [-1, 1]) { bPart(L, T_SPH, sx*.45, 11.6, 6.2, .2, .2, .2, eye); for (const z of [-1.6, 1.8]) bPart(L, T_CYL, sx*1.1, 1.6, z, .9, 3.2, .9, c); }
+    bPart(L, T_SPH, 0, 3.4, 0, 2.6, 2, 4.4, belly);
+  }
+  return L;
+}
+function buildTown(R) {
+  const parts = [], signQ = [], st = i => track.startOf(i), en = i => track.endOf(i);
+  const ZONES = [ // stretches of road and what grows along them
+    { a: 16, b: st(1) - 4, sides: [1, -1], kinds: ["chalet"] },
+    { a: st(1) + 6, b: en(1) - 6, sides: [-1], kinds: ["gas", "shop", "house", "shop", "house"] },
+    { a: st(2), b: en(2), sides: [1, -1], kinds: ["house", "house", "shop"] },
+    { a: st(3), b: en(4), sides: [1, -1], kinds: ["shop", "shop", "house", "shop", "hotel"] },
+    { a: track.div0 - 6, b: track.div1 + 4, sides: [1, -1], kinds: ["church", "shop", "house", "hotel", "shop"] },
+    { a: st(11), b: en(11), sides: [1, -1], kinds: ["barn", "house", "barn"] },
+    { a: st(12) + 4, b: track.L - 4, sides: [1, -1], kinds: ["shop", "shop", "house", "hotel", "shop", "house", "shop"] }];
+  const town = new Set(["shop", "hotel", "church", "gas", "house"]), carParts = [];
+  for (const z of ZONES) for (const sd of z.sides) { let s = z.a + R()*3, k = Math.floor(R()*z.kinds.length);
+    while (s < z.b) {
+      const kind = z.kinds[k % z.kinds.length], b = makeBuilding(kind, R), f = frameAt(s), off = HALF + 3.2 + b.d/2, d = sd*off;
+      const stretch = Math.abs(1 - d*f.k), step = (b.w + 1.6)/Math.max(.4, stretch);
+      const c = roadPoint(s, d, 0), rh = new THREE.Vector3(f.R.x, 0, f.R.z).normalize(), n = rh.clone().multiplyScalar(-sd), yaw = Math.atan2(n.x, n.z);
+      const base = roadPoint(s, sd*(HALF + 1), 0).y + .15;
+      const ca = Math.cos(yaw), sa = Math.sin(yaw), corner = (lx, lz) => [c.x + lx*ca + lz*sa, c.z - lx*sa + lz*ca];
+      const pts = [[0, 0], [-b.w/2, -b.d/2], [b.w/2, -b.d/2], [-b.w/2, b.d/2], [b.w/2, b.d/2], [0, -b.d/2]].map(([a, e]) => corner(a, e));
+      let ok = pts.every(([x, zz]) => x > TB.x0 + 3 && x < TB.x1 - 3 && zz > TB.z0 + 3 && zz < TB.z1 - 3 && nearRoad(x, zz) >= HALF + 1.4 && clearOfCams(x, zz, 8)) && clearOfCams(c.x, c.z, 11);
+      const gmin = Math.min(...pts.map(([x, zz]) => groundH(x, zz))), gmax = Math.max(...pts.map(([x, zz]) => groundH(x, zz)));
+      if (gmax > base + 3) ok = false; // a little dug into the hillside at the back is fine
+      if (ok) cellsIn(c.x, c.z, yaw, b.w, b.d, .6, i => { if (OCC[i]) ok = false; });
+      if (!ok) { s += 3; continue; }
+      const B = new THREE.Matrix4().compose(new THREE.Vector3(c.x, base, c.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
+      if (gmin < base - .25) bPart(b.L, unitBox, 0, -(base - gmin + .6)/2, 0, b.w + .4, base - gmin + .6, b.d + .4, STONE); // stone plinth down to the hillside
+      if (town.has(kind)) { const sw = 2.45; bPart(b.L, unitBox, 0, -.08, b.d/2 + sw/2, b.w + 1.7, .3, sw + .02, SIDEWALK); // sidewalk out to the rail
+        cellsIn(c.x + n.x*(b.d/2 + sw/2), c.z + n.z*(b.d/2 + sw/2), yaw, b.w + 1.7, sw, .2, i => { SWH[i] = Math.max(SWH[i], base + .07); });
+        for (let p = 0; p < (kind === "shop" ? 2 : 1); p++) if (R() < .75) { const lx = (R() - .5)*b.w*.8, lz = b.d/2 + .5 + R()*1.4, [x, zz] = corner(lx, lz); if (clearOfCams(x, zz, 4)) TOWN.figs.push([x, base + .07, zz, R()]); } }
+      if (kind === "house" && R() < .4) { const col = hex([0xd7263d, 0x1b998b, 0xf46036, 0x2e294e, 0xc5d86d, 0xe8e8e8][Math.floor(R()*6)]), sx = (b.w/2 + 1.5)*(R() < .5 ? -1 : 1);
+        bPart(carParts, unitBox, sx, .55, .3, 1.8, .7, 3.6, col); bPart(carParts, unitBox, sx, 1.12, .1, 1.6, .55, 1.9, col.clone().offsetHSL(0, 0, -.08)); bPart(carParts, unitBox, sx, .28, .3, 1.84, .36, 3.0, hex(0x15171c));
+        for (const p of carParts.slice(-3)) p.m.premultiply(B); }
+      for (const p of b.L) p.m.premultiply(B); parts.push(...b.L);
+      for (const sg of b.signs) signQ.push({ ...sg, B });
+      cellsIn(c.x, c.z, yaw, b.w, b.d, .3, i => { OCC[i] = Math.max(OCC[i], base + b.top); });
+      TOWN.n++; s += step; k++;
+    } }
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 });
+  const mesh = new THREE.Mesh(mergeParts(parts.concat(carParts)), mat); mesh.castShadow = true; mesh.receiveShadow = true; scen.add(mesh);
+  // shop signs: one mesh, one picture with every name on it
+  const pos = [], uv = [], idx = []; const v = new THREE.Vector3();
+  signQ.forEach((sg, k) => { const u0 = (sg.slot % 2)*.5, v1 = 1 - Math.floor(sg.slot/2)*.125, v0 = v1 - .125, o = k*4;
+    for (const [x, y, u, vv] of [[-sg.w/2, -sg.h/2, u0, v0], [sg.w/2, -sg.h/2, u0 + .5, v0], [sg.w/2, sg.h/2, u0 + .5, v1], [-sg.w/2, sg.h/2, u0, v1]]) {
+      v.set(sg.x + x, sg.y + y, sg.z).applyMatrix4(sg.B); pos.push(v.x, v.y, v.z); uv.push(u, vv); }
+    idx.push(o, o + 1, o + 2, o, o + 2, o + 3); });
+  if (signQ.length) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    scen.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: SIGN_TEX, roughness: .6, emissive: 0xffffff, emissiveMap: SIGN_TEX, emissiveIntensity: .15, polygonOffset: true, polygonOffsetFactor: -2 }))); }
+  // toy dinosaurs: a big one in the middle of the hairpin, more on the hillsides, all turned to watch the road
+  const dinos = [], dmat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .35, clearcoat: .6, clearcoatRoughness: .3 });
+  const hp = Math.round((st(1) + en(1))/2);
+  for (const [s, d, kind, col, sc] of [[hp, 28, "rex", 0x3fae49, 1.15], [track.div0 + 30, -(HALF + 16), "long", 0x8e5bd1, 1], [st(10) + 20, HALF + 15, "rex", 0xe8661c, .9], [track.finish - 70, -(HALF + 22), "long", 0x2f9fd6, .9], [30, -(HALF + 16), "rex", 0xd7263d, .8]]) {
+    const p = roadPoint(s, d, 0); let ok = nearRoad(p.x, p.z) >= HALF + 5; cellsIn(p.x, p.z, 0, 8*sc, 8*sc, 0, i => { if (OCC[i] > 0) ok = false; }); if (!ok) continue;
+    const f = frameAt(s), tgt = f.P, yaw = Math.atan2(tgt.x - p.x, tgt.z - p.z), gy = groundH(p.x, p.z);
+    const B = new THREE.Matrix4().compose(new THREE.Vector3(p.x, gy - .2, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(sc, sc, sc));
+    for (const q of dinoParts(kind, col)) { q.m.premultiply(B); dinos.push(q); }
+    cellsIn(p.x, p.z, yaw, 6*sc, 10*sc, 0, i => { OCC[i] = Math.max(OCC[i], gy + (kind === "rex" ? 7 : 12)*sc); });
+  }
+  if (dinos.length) { const dm = new THREE.Mesh(mergeParts(dinos), dmat); dm.castShadow = true; scen.add(dm); TOWN.dinos = dinos.length; }
+}
 
 /* ---------- scenery: gate, start house, finish arch, signs, lamps, trees, rocks, figures ---------- */
 const gate = new THREE.Group(); // a board across the road that drops flat to let the cars go
@@ -482,7 +632,7 @@ function signBoard(text, s, d, col = "#14161c", fg = "#ffd23f") {
   const bd = new THREE.Mesh(new THREE.BoxGeometry(6, 1.5, .15), [0, 1, 2, 3].map(() => new THREE.MeshStandardMaterial({ color: 0x333 })).concat([new THREE.MeshStandardMaterial({ map: tex }), new THREE.MeshStandardMaterial({ map: tex })]));
   bd.position.y = 3.2; bd.castShadow = true; g.add(bd);
   for (const x of [-2.4, 2.4]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, 3.2, 6), new THREE.MeshStandardMaterial({ color: 0x444 })); p.position.set(x, 1.6, 0); g.add(p); }
-  placeOn(g, s, d); g.rotation.y += Math.PI/2*Math.sign(d); scen.add(g); return g;
+  placeOn(g, s, d); g.rotation.y += Math.PI/2*Math.sign(d); scen.add(g); reserve(g.position.x, g.position.z, 4.5); return g;
 }
 (function buildScenery() {
   const R = rng(21), S = track.S, st = p => track.startOf(PIECES.indexOf(p));
@@ -491,9 +641,9 @@ function signBoard(text, s, d, col = "#14161c", fg = "#ffd23f") {
   const body = new THREE.Mesh(new THREE.BoxGeometry(7, 5, 6), hm); body.position.y = 2.5; body.castShadow = true; house.add(body);
   const roof = new THREE.Mesh(new THREE.BoxGeometry(8, .5, 7), new THREE.MeshStandardMaterial({ color: 0xc8202a })); roof.position.y = 5.25; house.add(roof);
   const glass = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2, .1), new THREE.MeshStandardMaterial({ color: 0x9fd0ff, emissive: 0x2a4a66, roughness: .1 })); glass.position.set(0, 3, 3.02); house.add(glass);
-  placeOn(house, track.gate - 4, -(HALF + 5.5)); scen.add(house);
+  placeOn(house, track.gate - 4, -(HALF + 5.5)); scen.add(house); reserve(house.position.x, house.position.z, 6);
   for (let k = 0; k < 4; k++) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, 7, 6), new THREE.MeshStandardMaterial({ color: 0xdddddd })); placeOn(pole, 6 + k*12, HALF + 3, 3.5); scen.add(pole);
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.3), new THREE.MeshStandardMaterial({ color: [0xffd23f, 0xc8202a, 0x2f6fd6, 0x1aa35a][k], side: THREE.DoubleSide })); placeOn(flag, 6 + k*12, HALF + 4.1, 6.3); scen.add(flag); }
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.3), new THREE.MeshStandardMaterial({ color: [0xffd23f, 0xc8202a, 0x2f6fd6, 0x1aa35a][k], side: THREE.DoubleSide })); placeOn(flag, 6 + k*12, HALF + 4.1, 6.3); scen.add(flag); reserve(flag.position.x, flag.position.z, 2.5); }
   // finish arch with a checkered banner
   const arch = new THREE.Group(), am = new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: .5 });
   for (const sd of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(.8, 8, .8), am); p.position.set(0, 4, sd*(HALF + 1.2)); p.castShadow = true; arch.add(p); }
@@ -512,9 +662,10 @@ function signBoard(text, s, d, col = "#14161c", fg = "#ffd23f") {
     const head = new THREE.Mesh(new THREE.CylinderGeometry(.35, .55, .4, 10), headM); head.position.set(0, 6.8, -sd*2); g.add(head);
     const f2 = frameAt(s); g.position.copy(f2.P).addScaledVector(f2.R, sd*(HALF + 1.6)); g.rotation.y = -Math.atan2(f2.F.z, f2.F.x); scen.add(g); LAMPS.push(g.localToWorld(new THREE.Vector3(0, 6.6, -sd*2))); }
   scen.userData.lamps = LAMPS;
-  // trees, rocks and little houses on the mountain, kept off the road
+  buildTown(R);
+  // trees and rocks on the mountain, kept off the road and out of the town
   const spots = []; for (let i = 0; i < 4200 && spots.length < 620; i++) { const x = lerp(TB.x0 + 6, TB.x1 - 6, R()), z = lerp(TB.z0 + 6, TB.z1 - 6, R()), nr = nearRoad(x, z);
-    if (nr < HALF + 4.5 || !clearOfCams(x, z)) continue; const y = groundH(x, z), sl = Math.abs(groundH(x + 1.5, z) - groundH(x - 1.5, z)) + Math.abs(groundH(x, z + 1.5) - groundH(x, z - 1.5)); if (sl > 3.2 || y < .4) continue; spots.push([x, y, z, R()]); }
+    if (nr < HALF + 4.5 || !clearOfCams(x, z, 9) || obstH(x, z) > groundH(x, z) + .01 || walkH(x, z) > groundH(x, z) + .01) continue; const y = groundH(x, z), sl = Math.abs(groundH(x + 1.5, z) - groundH(x - 1.5, z)) + Math.abs(groundH(x, z + 1.5) - groundH(x, z - 1.5)); if (sl > 3.2 || y < .4) continue; spots.push([x, y, z, R()]); }
   const tree = spots.filter(p => p[3] < .78), rocks = spots.filter(p => p[3] >= .78);
   const crownG = new THREE.ConeGeometry(1.8, 5, 8), trunkG = new THREE.CylinderGeometry(.25, .3, 1.6, 6);
   const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 }), tree.length), trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x5b3b22 }), tree.length);
@@ -525,21 +676,13 @@ function signBoard(text, s, d, col = "#14161c", fg = "#ffd23f") {
   const rockM = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0x8a857c, roughness: 1, flatShading: true }), rocks.length);
   rocks.forEach(([x, y, z], i) => { const sc = .6 + R()*1.6; M.compose(V.set(x, y + .2, z), Q.setFromEuler(new THREE.Euler(R()*3, R()*3, R()*3)), Sx.set(sc*1.3, sc*.8, sc)); rockM.setMatrixAt(i, M); }); rockM.castShadow = true; scen.add(rockM);
   // spectators: little painted figures in groups at the best corners
-  const fig = []; const crowd = (s0, n, side) => { for (let i = 0; i < n; i++) { const s = s0 + (R() - .5)*16, d = side*(HALF + 2.2 + R()*4.5), p = roadPoint(s, d, 0), gy = Math.max(groundH(p.x, p.z), p.y - .3); if (clearOfCams(p.x, p.z, 4)) fig.push([p.x, gy, p.z, R()]); } };
-  crowd(track.startOf(1) + 64, 22, -1); crowd(track.div0 - 4, 16, 1); crowd(track.startOf(10) + 40, 18, 1); crowd(track.finish, 26, -1); crowd(track.finish - 30, 16, 1);
+  const fig = []; const crowd = (s0, n, side) => { for (let i = 0; i < n; i++) { const s = s0 + (R() - .5)*16, d = side*(HALF + 1.1 + R()*1.6), p = roadPoint(s, d, 0), gy = Math.max(walkH(p.x, p.z), p.y - .3); if (clearOfCams(p.x, p.z, 4) && !(obstH(p.x, p.z) > groundH(p.x, p.z) + .01)) fig.push([p.x, gy, p.z, R()]); } };
+  crowd(track.startOf(1) + 64, 22, -1); crowd(track.div0 - 4, 16, 1); crowd(track.startOf(10) + 40, 18, 1); crowd(track.finish, 26, -1); crowd(track.finish - 30, 16, 1); fig.push(...TOWN.figs);
   const bodyG = new THREE.CylinderGeometry(.32, .38, 1.3, 8), headG = new THREE.SphereGeometry(.26, 10, 8);
   const bodies = new THREE.InstancedMesh(bodyG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .6 }), fig.length), heads = new THREE.InstancedMesh(headG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .6 }), fig.length);
   fig.forEach(([x, y, z], i) => { M.compose(V.set(x, y + .65, z), Q.identity(), Sx.set(1, 1, 1)); bodies.setMatrixAt(i, M); bodies.setColorAt(i, C.setHSL(R(), .65, .5));
     M.compose(V.set(x, y + 1.55, z), Q.identity(), Sx.set(1, 1, 1)); heads.setMatrixAt(i, M); heads.setColorAt(i, C.setHSL(.07, .45, .45 + R()*.3)); });
   bodies.castShadow = heads.castShadow = true; scen.add(bodies, heads); scen.userData.figs = { bodies, heads, fig };
-  // a small village and car park beside the finish straight
-  const fs = track.finish - 60, vill = new THREE.Group(); const hcol = [0xe9dcc3, 0xd8b38a, 0xf0e6d6, 0xc9d4dd];
-  for (let i = 0; i < 6; i++) { const p = roadPoint(fs + i*16, (HALF + 16 + (i % 2)*8), 0), gy = groundH(p.x, p.z); if (gy < .2 && nearRoad(p.x, p.z) < HALF + 6) continue;
-    const hh = new THREE.Group(), w = 5 + R()*3, dd = 5 + R()*2, hgt = 3.5 + R()*2;
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, dd), new THREE.MeshStandardMaterial({ color: hcol[i % 4], roughness: .9 })); b.position.y = hgt/2; b.castShadow = true; hh.add(b);
-    const rf = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, dd)*.75, 2.4, 4), new THREE.MeshStandardMaterial({ color: 0x8e3b2e, roughness: .8 })); rf.position.y = hgt + 1.2; rf.rotation.y = Math.PI/4; rf.castShadow = true; hh.add(rf);
-    hh.position.set(p.x, gy, p.z); hh.rotation.y = R()*.4; vill.add(hh); }
-  scen.add(vill);
 })();
 
 /* ---------- cars ---------- */
@@ -708,7 +851,7 @@ function stepFly(c, dt) {
   if (c.status === "out") return;
   c.vel.y -= G*dt; c.vel.multiplyScalar(Math.exp(-.12*dt)); c.P.addScaledVector(c.vel, dt);
   _q.setFromEuler(_e.set(c.angV.x*dt, c.angV.y*dt, c.angV.z*dt)); c.Q.multiply(_q);
-  const gy = groundH(c.P.x, c.P.z) + .5;
+  const gy = obstH(c.P.x, c.P.z) + .5; // the ground, or a roof if it lands on the town
   if (c.P.y < gy) { c.P.y = gy; if (c.vel.y < 0) c.vel.y = -c.vel.y*.32; c.vel.x *= .62; c.vel.z *= .62; c.angV.multiplyScalar(.6);
     if (c.vel.length() < 1.5) { c.restT += dt; if (c.restT > .3) c.status = "out"; } }
 }
@@ -815,7 +958,7 @@ function updateCamera(dt) {
   else if (mode === "heli") { const c = f; _look.copy(c.P); _pos.copy(c.P).add(new THREE.Vector3(30, 46, 34)); fov = 40; }
   if (race.phase === "lineup" && camState.user === "auto") { const t = performance.now()/1000; roadPoint(-4 + Math.sin(t*.2)*1.5, Math.sin(t*.13)*3, 5 + Math.sin(t*.17), _pos); roadPoint(track.gate + 2, 0, 0, _look); fov = 48; }
   // never put the camera inside the mountain
-  const gy = groundH(_pos.x, _pos.z) + 1; if (_pos.y < gy && nearRoad(_pos.x, _pos.z) > HALF + 2.4) _pos.y = gy;
+  const gy = obstH(_pos.x, _pos.z) + 1; if (_pos.y < gy && nearRoad(_pos.x, _pos.z) > HALF + 2.4) _pos.y = gy;
   const k = camState.cut ? 1 : 1 - Math.exp(-dt*(mode === "corner" || mode === "finish" ? 60 : 5)), kl = camState.cut ? 1 : 1 - Math.exp(-dt*7);
   camState.pos.lerp(_pos, k); camState.look.lerp(_look, kl); camState.fov = lerp(camState.fov, fov, camState.cut ? 1 : 1 - Math.exp(-dt*3)); camState.cut = false;
   camera.position.copy(camState.pos); camera.lookAt(camState.look);
@@ -911,7 +1054,7 @@ function update(dtReal) {
 }
 function frame(now) { requestAnimationFrame(frame); const dt = lastT ? clamp((now - lastT)/1000, 0, .05) : 1/60; lastT = now; update(dt); renderer.render(scene, camera); }
 newTournament(); updateCamera(1); requestAnimationFrame(frame);
-window.__dh = { race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
+window.__dh = { TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
 </script>
 </body>
 </html>
