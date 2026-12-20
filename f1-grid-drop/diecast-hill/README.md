@@ -9,13 +9,20 @@ A new game, built from scratch. Only the cars and the 22 drivers come from F1 Be
 - Cars can roll over, hit the divider nose head on, stall, or get thrown over the wall and off the mountain (did not finish).
 - A heat lasts about 20 seconds. Close finishes go into slow motion with a camera on the line.
 
-## Round 1 (this build)
-- Qualifying: the 22 drivers are drawn into six heats (4, 4, 4, 4, 3, 3). Times go on the qualifying board; the best 10 times ever are kept on the device.
+## Round 2: the tournament and the King
+- **Qualifying:** every driver except the King is drawn into heats of four (the rest in threes). The top two of each heat go through, plus the fastest of the rest, 16 in all.
+- **Quarter-finals:** four heats of four, seeded by qualifying time. Only the winner of each goes on.
+- **The final:** the four quarter-final winners. The winner takes on the King.
+- **King's challenge:** the tournament winner against the reigning King, first to two wins, lanes swapped each race. If both cars fail to finish, the race runs again. With no King yet, the tournament winner is crowned the first King.
+- The King is kept on the device between visits (with the date and number of defences), wears a gold crown on the car and a gold name tag, and sits out the tournament until the challenge.
+- The right-hand board shows every stage. **Fast ×3** (or F) speeds up a heat.
+
+## Round 1
+- Qualifying heats with times on a board; the best 10 times ever are kept on the device.
 - Cameras: Auto (low corner cameras, crash replays from the side, the photo-finish camera), Corner, Chase, Heli, Gate. Keys 1 to 5.
 - Captions call the race; a Voice button reads them out loud with the browser's own voice.
 
 ## Next rounds (from the plan)
-- Tournament: top two of each heat plus the fastest losers, final four, then best of three against the reigning King, who keeps the crown between visits, with a bracket board.
 - Announcer intros, replays, night races, then recording races for YouTube.
 
 ## Files

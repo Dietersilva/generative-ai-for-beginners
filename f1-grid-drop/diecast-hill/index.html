@@ -19,6 +19,15 @@
   #top h1 { margin: 0; font-size: 26px; letter-spacing: .5px; font-weight: 800; }
   #top h1 span { color: var(--gold); }
   #heatInfo { color: var(--dim); font-size: 17px; }
+  #kingInfo { color: var(--gold); font-size: 17px; font-weight: 700; }
+  .kingline { margin: 0 6px 6px; padding: 6px 8px; border-radius: 8px; background: rgba(255,210,63,.12); color: var(--gold); font-weight: 700; font-size: 16px; line-height: 1.25; }
+  .kingline small { display: block; color: var(--dim); font-weight: 500; font-size: 13px; }
+  .stage { margin: 10px 6px 4px; font-size: 13px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; font-weight: 700; display: flex; justify-content: space-between; }
+  .stage.cur { color: var(--gold); }
+  .line { padding: 2px 6px; font-size: 15px; display: flex; justify-content: space-between; gap: 6px; }
+  .line .who { font-weight: 800; }
+  .line .dim { color: var(--dim); }
+  .row.adv { box-shadow: inset 3px 0 0 #3ddc84; }
   #timer { top: 12px; right: 12px; padding: 6px 14px; font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 120px; text-align: right; }
   #lineup { top: 64px; left: 12px; width: 250px; padding: 8px; }
   #lineup h2, #board h2 { margin: 2px 6px 8px; font-size: 15px; color: var(--dim); font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
@@ -54,28 +63,28 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="top" class="panel"><h1>BEZERK <span>DOWNHILL</span></h1><div id="heatInfo">Qualifying</div></div>
+<div id="top" class="panel"><h1>BEZERK <span>DOWNHILL</span></h1><div id="heatInfo">Qualifying</div><div id="kingInfo"></div></div>
 <div id="timer" class="panel">0.00</div>
 <div id="lineup" class="panel"><h2 id="lineupTitle">Heat 1 lineup</h2><div id="lineupRows"></div></div>
-<div id="board" class="panel"><h2>Qualifying times</h2><div id="boardRows"></div><h2 style="margin-top:14px">Best ever</h2><div id="bestRows"></div><div class="note" id="boardNote"></div></div>
+<div id="board" class="panel"><h2>Tournament</h2><div id="kingLine" class="kingline"></div><div id="boardRows"></div><h2 style="margin-top:14px">Best ever</h2><div id="bestRows"></div><div class="note" id="boardNote"></div></div>
 <div id="caption"></div>
 <div id="results" class="panel"><h3 id="resTitle">Heat 1 result</h3><div class="sub" id="resSub"></div><div id="resRows"></div>
   <div class="btns"><button id="resWatch">Look around</button><button id="resNext" class="go">Next heat</button></div></div>
-<div id="help">Keys: Space start or next · 1 auto · 2 corner · 3 chase · 4 heli · 5 gate</div>
+<div id="help">Keys: Space start or next · 1 auto · 2 corner · 3 chase · 4 heli · 5 gate · F fast</div>
 <div id="bar" class="panel">
   <button id="btnStart" class="go">Drop the gate</button>
-  <button id="btnDraw">New draw</button>
+  <button id="btnDraw">New tournament</button>
   <div class="sep"></div>
   <button class="cam on" data-cam="auto">Auto</button><button class="cam" data-cam="corner">Corner</button><button class="cam" data-cam="chase">Chase</button><button class="cam" data-cam="heli">Heli</button><button class="cam" data-cam="gate">Gate</button>
   <div class="sep"></div>
-  <button id="btnSlow" class="on">Photo finish slow-mo</button><button id="btnVoice">Voice off</button><button id="btnLabels" class="on">Name tags</button>
+  <button id="btnFast">Fast ×3</button><button id="btnSlow" class="on">Photo finish slow-mo</button><button id="btnVoice">Voice off</button><button id="btnLabels" class="on">Name tags</button>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script type="module">
 const THREE = await import("three");
 const $ = id => document.getElementById(id);
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
-const opts = { tod: "day", rain: false, slowmo: true, voice: false, labels: true, cam: "auto" };
+const opts = { tod: "day", rain: false, slowmo: true, voice: false, labels: true, cam: "auto", speed: 1 };
 const LOOK = { envDay: null, envNight: null };
 
 /* ---------- the drivers and cars, carried over from F1 Bezerk unchanged ---------- */
@@ -314,7 +323,8 @@ const TABLE_Y = 0, FLOOR_Y = -42;
   for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
     const x = TB.x0 + ix*SP, z = TB.z0 + iz*SP; let h = 0, cap = 1e9, dmin = 1e9;
     for (const q of pts) { const dx = x - q.P.x, dz = z - q.P.z, d = Math.sqrt(dx*dx + dz*dz); if (d < dmin) dmin = d;
-      const e = q.P.y - 1.1 - Math.max(0, d - (HALF + 2.2))*.8; if (e > h) h = e; if (d < HALF + 30) { const cp = q.P.y - .55 + Math.max(0, d - (HALF + 1.4))*.9; if (cp < cap) cap = cp; } }
+      const ye = q.P.y + q.R.y*clamp(dx*q.R.x + dz*q.R.z, -(HALF + 1), HALF + 1); // the road's height at that side, banking included
+      const e = ye - 1.1 - Math.max(0, d - (HALF + 2.2))*.8; if (e > h) h = e; if (d < HALF + 30) { const cp = ye - .55 + Math.max(0, d - (HALF + 1.4))*.9; if (cp < cap) cap = cp; } }
     if (dmin > HALF + 5) h += noise(x, z)*clamp((dmin - HALF - 5)/12, 0, 1);
     h = Math.min(h, cap);
     const edge = Math.min(ix, iz, NX - 1 - ix, NZ - 1 - iz)*SP; h *= smooth(clamp(edge/20, 0, 1))*.9 + .1*clamp(edge/4, 0, 1); // shaped down to the table at the sides
@@ -503,15 +513,21 @@ function signBoard(text, s, d, col = "#14161c", fg = "#ffd23f") {
 const weightOf = code => 65 + hashStr(code + "weight") % 51; // grams, 65 to 115, the same every time for each driver
 const carsGroup = new THREE.Group(); scene.add(carsGroup);
 let TYRE_MAT = null;
-function buildCarModel(d) {
-  const g = new THREE.Group(); g.add(carMesh(d.colour, d.code, d.team)); const wheels = [];
+function crownMesh() { // a little gold crown riding above the King's helmet
+  const m = new THREE.MeshStandardMaterial({ color: 0xffc93c, metalness: .85, roughness: .25, emissive: 0x3a2800, side: THREE.DoubleSide }), g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(.22, .25, .14, 18, 1, true), m); ring.userData.own = true; g.add(ring);
+  for (let k = 0; k < 5; k++) { const a = k/5*Math.PI*2, sp = new THREE.Mesh(new THREE.ConeGeometry(.055, .17, 6), m), b = new THREE.Mesh(new THREE.SphereGeometry(.035, 8, 6), m);
+    sp.position.set(Math.cos(a)*.225, .15, Math.sin(a)*.225); b.position.set(Math.cos(a)*.225, .25, Math.sin(a)*.225); sp.userData.own = b.userData.own = true; g.add(sp, b); }
+  g.scale.setScalar(1.5); g.position.set(.3, .62, 0); return g; }
+function buildCarModel(d, isKing = false) {
+  const g = new THREE.Group(); g.add(carMesh(d.colour, d.code, d.team)); const wheels = []; if (isKing) g.add(crownMesh());
   if (!TYRE_MAT) TYRE_MAT = new THREE.MeshStandardMaterial({ map: tyreLetters(), transparent: true, alphaTest: .3, roughness: .8, polygonOffset: true, polygonOffsetFactor: -2 });
   [[1.78, .92], [1.78, -.92], [-1.52, .9], [-1.52, -.9]].forEach(([x, z], i) => { const w = new THREE.Group(), wm = wheelMesh(); wm.scale.set(1.06, 1.06, 1); w.add(wm);
     const lt = new THREE.Mesh(TYRE_TXT_GEO, TYRE_MAT); lt.position.z = (z > 0 ? 1 : -1)*.197; if (z < 0) lt.rotation.y = Math.PI; wm.add(lt);
     w.position.set(x, -.28, z); g.add(w); wheels.push(wm); });
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 52, (x, w, h) => { x.fillStyle = "rgba(11,16,27,.9)"; x.beginPath(); x.roundRect ? x.roundRect(2, 2, w - 4, h - 4, 10) : x.rect(2, 2, w - 4, h - 4); x.fill();
-    x.fillStyle = d.colour; x.fillRect(2, 2, 12, h - 4); x.fillStyle = "#e8ecf6"; x.font = "800 40px 'Saira Condensed', sans-serif"; x.textBaseline = "middle"; x.fillText(d.code, 24, h/2 + 2); }), depthTest: true, transparent: true }));
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 52, (x, w, h) => { x.fillStyle = isKing ? "rgba(70,52,6,.95)" : "rgba(11,16,27,.9)"; x.beginPath(); x.roundRect ? x.roundRect(2, 2, w - 4, h - 4, 10) : x.rect(2, 2, w - 4, h - 4); x.fill();
+    if (isKing) { x.strokeStyle = "#ffd23f"; x.lineWidth = 3; x.stroke(); } x.fillStyle = d.colour; x.fillRect(2, 2, 12, h - 4); x.fillStyle = isKing ? "#ffd23f" : "#e8ecf6"; x.font = "800 40px 'Saira Condensed', sans-serif"; x.textBaseline = "middle"; x.fillText(d.code, 24, h/2 + 2); }), depthTest: true, transparent: true }));
   tag.scale.set(1.9, .78, 1); tag.renderOrder = 10; tag.position.y = 1.9; g.add(tag);
   return { g, wheels, tag };
 }
@@ -519,14 +535,15 @@ function disposeGroup(o) { o.traverse(n => { if (n.isMesh || n.isSprite) { if (n
   for (const m of [].concat(n.material || [])) { if (!m || m === TYRE_MAT || m === wheelMat || m === darkMat || m === REAR_MAT) continue; if (m.map && m.map !== LIVERY.tex && m.map.dispose) m.map.dispose(); if (m.dispose) m.dispose(); } } }); }
 
 /* ---------- the race ---------- */
-const race = { phase: "lineup", t: 0, gateT: -1, ts: 1, slowT: 0, photo: false, heat: 0, heats: [], cars: [], results: [], qual: [], over: false, endT: 0, lastLead: null, focus: null };
+const race = { phase: "lineup", t: 0, gateT: -1, ts: 1, slowT: 0, photo: false, heat: 0, cars: [], results: [], over: false, endT: 0, lastLead: null, focus: null };
 const LANES = [-5.25, -1.75, 1.75, 5.25];
 function shuffle(a, R = Math.random) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R()*(i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-function drawHeats() { const ds = shuffle(DRIVERS.slice()), sizes = [4, 4, 4, 4, 3, 3], hs = []; let k = 0; for (const n of sizes) { hs.push(ds.slice(k, k + n)); k += n; } return hs; }
+function drawHeats(list) { const ds = shuffle(list.slice()), nh = Math.ceil(ds.length/4), hs = []; let k = 0; // heats of four, the rest of three
+  for (let i = 0; i < nh; i++) { const n = Math.ceil((ds.length - k)/(nh - i)); hs.push(ds.slice(k, k + n)); k += n; } return hs; }
 function makeCars(list) {
   for (const c of race.cars) { carsGroup.remove(c.model.g); disposeGroup(c.model.g); }
-  const lanes = list.length === 4 ? LANES : [LANES[0], LANES[1] + .5, LANES[3]];
-  race.cars = list.map((d, i) => { const m = weightOf(d.code), model = buildCarModel(d); carsGroup.add(model.g); model.tag.visible = opts.labels;
+  const lanes = list.length === 4 ? LANES : list.length === 3 ? [LANES[0], LANES[1] + .5, LANES[3]] : [-3.5, 3.5];
+  race.cars = list.map((d, i) => { const m = weightOf(d.code), model = buildCarModel(d, !!(TOUR.king && TOUR.king.code === d.code)); carsGroup.add(model.g); model.tag.visible = opts.labels;
     const R = Math.random;
     return { d, m, model, lane: i + 1, s: track.gate - CAR_HL - .35, v: 0, dd: lanes[i], vd: 0, yaw: 0, roll: 0, rollV: 0, spin: 0, wheelA: 0,
       drag: .00102*Math.sqrt(90/m)*(.92 + R()*.16), crr: .017*(.8 + R()*.4), mu: .72*(.85 + R()*.3), bias: (R() - .5)*.014, release: R()*.07,
@@ -536,15 +553,68 @@ function makeCars(list) {
 const RUNNING = c => c.status === "run" || c.status === "flip";
 const OUT_ST = new Set(["fly", "roof", "stall", "out"]);
 function startHeatSetup(i) {
-  race.heat = i; race.phase = "lineup"; race.t = 0; race.gateT = -1; race.ts = 1; race.slowT = 0; race.photo = false; race.over = false; race.lastLead = null; race.endT = 0; race.events = {}; race.slowDone = false; race.log = []; camState.hot = null;
-  setGate(0); makeCars(race.heats[i]); hideResults(); updateLineup(); updateBoard(); setCaption(""); camState.cut = true; camState.mode = "gate";
-  $("btnStart").disabled = false; $("btnStart").textContent = "Drop the gate"; $("heatInfo").textContent = `Qualifying heat ${i + 1} of ${race.heats.length}`;
+  race.heat = i; race.label = heatLabel(i); race.phase = "lineup"; race.t = 0; race.gateT = -1; race.ts = 1; race.slowT = 0; race.photo = false; race.over = false; race.lastLead = null; race.endT = 0; race.events = {}; race.slowDone = false; race.log = []; camState.hot = null;
+  setGate(0); makeCars(TOUR.heats[i]); hideResults(); updateLineup(); updateBoard(); camState.cut = true; camState.mode = "gate";
+  $("btnStart").disabled = false; $("btnStart").textContent = "Drop the gate"; $("heatInfo").textContent = heatLabel(i);
+  const codes = TOUR.heats[i].map(d => d.code);
+  say(TOUR.stage === "king" ? `King ${TOUR.king.code} against ${TOUR.champ}. ${scoreLine()}` : `${heatLabel(i)}: ${codes.join(", ")}`, 3, 1);
 }
 function dropGate() {
   if (race.phase !== "lineup") return; race.phase = "race"; race.t = 0; race.gateT = 0; $("btnStart").disabled = true;
   say("Gate's down!", 1.6); camState.mode = "gate"; camState.cut = true;
 }
-function newDraw() { race.heats = drawHeats(); race.qual = []; startHeatSetup(0); }
+/* ---------- the tournament: qualifying, quarter-finals, the final, then the King ---------- */
+const KING_KEY = "bezerkDownhill.king", KINGS_KEY = "bezerkDownhill.kings", today = () => new Date().toISOString().slice(0, 10);
+const DBY = Object.fromEntries(DRIVERS.map(d => [d.code, d]));
+function loadJSON(k, dflt) { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? dflt : v; } catch (e) { return dflt; } }
+function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function loadKing() { const k = loadJSON(KING_KEY, null); return k && DBY[k.code] ? k : null; }
+const TOUR = { stage: "qual", heats: [], res: { qual: [], qf: [], final: [], king: [] }, champ: null, score: {}, king: loadKing(), outcome: "" };
+const STAGE_NAME = { qual: "Qualifying", qf: "Quarter-finals", final: "The final", king: "King's challenge", done: "Tournament over" };
+function heatLabel(i = race.heat) { const n = TOUR.heats.length;
+  return TOUR.stage === "qual" ? `Qualifying heat ${i + 1} of ${n}` : TOUR.stage === "qf" ? `Quarter-final ${i + 1} of ${n}` : TOUR.stage === "final" ? "The final" : TOUR.stage === "king" ? `King's challenge, race ${i + 1}` : "Tournament over"; }
+const ranked = rows => rows.slice(); // rows already come in finishing order, then the cars that went furthest
+function qualifiers() { // the top two of every heat, then the fastest of the rest, sixteen in all, best time first
+  const heats = TOUR.res.qual.filter(Boolean), top = heats.flatMap(r => ranked(r).slice(0, 2)), rest = heats.flatMap(r => ranked(r).slice(2));
+  const key = r => r.t || 999; rest.sort((a, b) => key(a) - key(b));
+  const need = Math.max(0, Math.min(16, heats.flat().length) - top.length), losers = rest.slice(0, need);
+  return { top, losers, all: top.concat(losers).sort((a, b) => key(a) - key(b)) }; }
+function newTournament() {
+  TOUR.king = loadKing(); TOUR.stage = "qual"; TOUR.res = { qual: [], qf: [], final: [], king: [] }; TOUR.champ = null; TOUR.score = {}; TOUR.outcome = "";
+  TOUR.heats = drawHeats(DRIVERS.filter(d => !TOUR.king || d.code !== TOUR.king.code)); // the King sits out and waits for the winner
+  startHeatSetup(0); updateKingInfo();
+}
+const newDraw = newTournament;
+function advanceStage() {
+  if (TOUR.stage === "qual") { const q = qualifiers().all, snake = [[0, 7, 8, 15], [1, 6, 9, 14], [2, 5, 10, 13], [3, 4, 11, 12]];
+    TOUR.heats = snake.map(h => h.filter(i => i < q.length).map(i => DBY[q[i].code])).filter(h => h.length > 1); TOUR.stage = "qf";
+    startHeatSetup(0); say("Quarter-finals! Only the winner of each one goes to the final.", 3.2, 2); }
+  else if (TOUR.stage === "qf") { TOUR.heats = [TOUR.res.qf.map(r => DBY[r[0].code])]; TOUR.stage = "final"; startHeatSetup(0); say(`The final! ${TOUR.heats[0].map(d => d.code).join(", ")}. The winner takes on the King.`, 3.4, 2); }
+  else if (TOUR.stage === "final") { TOUR.stage = "king"; TOUR.score = { [TOUR.king.code]: 0, [TOUR.champ]: 0 }; TOUR.heats = [[DBY[TOUR.king.code], DBY[TOUR.champ]]]; startHeatSetup(0); }
+}
+const scoreLine = () => TOUR.king && TOUR.champ ? `${TOUR.king.code} ${TOUR.score[TOUR.king.code] || 0}, ${TOUR.champ} ${TOUR.score[TOUR.champ] || 0}` : "";
+function crown(code, how) { const k = { code, since: today(), defences: 0 }; TOUR.king = k; saveJSON(KING_KEY, k); const l = loadJSON(KINGS_KEY, []); l.unshift({ code, from: today(), how }); saveJSON(KINGS_KEY, l.slice(0, 20)); }
+function afterHeat(rows) { // what this result means for the tournament, in one line for the results panel
+  const w = rows[0], st = TOUR.stage, last = race.heat >= TOUR.heats.length - 1;
+  TOUR.res[st][race.heat] = rows;
+  if (st === "qual") { let t = `${rows[0].code}${rows[1] ? " and " + rows[1].code : ""} go through.`;
+    if (last) { const q = qualifiers(); t += ` Fastest of the rest: ${q.losers.map(r => r.code).join(", ") || "none"}.`; } return t; }
+  if (st === "qf") return "Through to the final.";
+  if (st === "final") { TOUR.champ = w.code;
+    if (!TOUR.king) { crown(w.code, "first King"); TOUR.stage = "done"; TOUR.outcome = `${w.name} wins the tournament and is crowned the first King!`; say(`${w.code} is the first King of the mountain!`, 4, 3); return "Tournament won, and crowned the first King!"; }
+    return `Tournament won! Next: the King's challenge against ${DBY[TOUR.king.code].name}. First to two wins.`; }
+  if (st === "king" && !w.t) { TOUR.heats.push(TOUR.heats[race.heat].slice().reverse()); return "Nobody finished, so this race doesn't count and runs again."; }
+  if (st === "king") { TOUR.score[w.code] = (TOUR.score[w.code] || 0) + 1; const k = TOUR.king.code, c = TOUR.champ;
+    if (TOUR.score[c] >= 2) { crown(c, "beat " + k); TOUR.stage = "done"; TOUR.outcome = `${DBY[c].name} beats King ${k} ${TOUR.score[c]} to ${TOUR.score[k]} and takes the crown!`; say(`New King! ${c} takes the crown!`, 4, 3); return TOUR.outcome; }
+    if (TOUR.score[k] >= 2) { TOUR.king.defences = (TOUR.king.defences || 0) + 1; saveJSON(KING_KEY, TOUR.king); TOUR.stage = "done"; TOUR.outcome = `King ${DBY[k].name} beats ${c} ${TOUR.score[k]} to ${TOUR.score[c]} and keeps the crown.`; say(`${k} keeps the crown!`, 4, 3); return TOUR.outcome; }
+    TOUR.heats.push(race.heat % 2 ? [DBY[k], DBY[c]] : [DBY[c], DBY[k]]); // swap lanes for the next race
+    return `Score: ${scoreLine()}. First to two wins.`; }
+  return "";
+}
+function nextLabel() { const st = TOUR.stage, last = race.heat >= TOUR.heats.length - 1;
+  if (st === "done") return "New tournament"; if (!last) return st === "qual" ? `Qualifying heat ${race.heat + 2}` : st === "qf" ? `Quarter-final ${race.heat + 2}` : `Race ${race.heat + 2}`;
+  return st === "qual" ? "Quarter-finals" : st === "qf" ? "The final" : st === "final" ? "King's challenge" : "Next"; }
+function updateKingInfo() { const k = TOUR.king; $("kingInfo").textContent = k ? `♛ King ${k.code}` : "No King yet"; }
 
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
 function stepCar(c, dt) {
@@ -614,7 +684,7 @@ function onFinish(c) {
   const fins = race.cars.filter(x => x.finT).sort((a, b) => a.finT - b.finT);
   if (fins.length === 1) { const second = race.cars.filter(x => x !== c && RUNNING(x)).sort((a, b) => b.s - a.s)[0];
     const gap = second ? (c.s - second.s)/Math.max(10, second.v) : 9;
-    if (gap < .25 && second) { say(`Photo finish! ${c.d.code} or ${second.d.code}?`, 2.6, 3); race.photo = true; } else say(`${c.d.name} wins heat ${race.heat + 1}!`, 3, 3); }
+    if (gap < .25 && second) { say(`Photo finish! ${c.d.code} or ${second.d.code}?`, 2.6, 3); race.photo = true; } else say(`${c.d.name} wins!`, 3, 3); }
   else if (fins.length === 2 && race.photo) { const m = fins[1].finT - fins[0].finT; setTimeout(() => say(`${fins[0].d.code} by ${m.toFixed(3)} seconds!`, 3, 3), 900); }
 }
 function carsInOrder() { const rank = c => c.finT ? 1e6 - c.finT : (OUT_ST.has(c.status) ? -1e6 + c.s : c.s); return race.cars.slice().sort((a, b) => rank(b) - rank(a)); }
@@ -638,7 +708,7 @@ function collide() { const L = race.cars.filter(c => c.status === "run" || c.sta
 function updateRace(dt) {
   if (race.phase === "lineup" || race.phase === "done") { race.cars.forEach(c => { if (c.status === "fly") stepFly(c, dt); }); return; }
   race.t += dt; race.gateT += dt; setGate(race.gateT/.35);
-  const n = 4, h = dt/n; for (let k = 0; k < n; k++) { race.cars.forEach(c => stepCar(c, h)); collide(); }
+  const n = 4*opts.speed, h = dt/n; for (let k = 0; k < n; k++) { race.cars.forEach(c => stepCar(c, h)); collide(); }
   // calls from the commentary box
   const order = carsInOrder(), lead = order[0];
   if (lead && lead !== race.lastLead && race.t > 2.5 && RUNNING(lead) && race.lastLead) say(`${lead.d.code} takes the lead at ${pieceAt(lead.s).name}!`, 2, 1);
@@ -656,7 +726,7 @@ function updateRace(dt) {
 function finishHeat() {
   race.phase = "done"; race.ts = 1;
   const order = carsInOrder(), rows = order.map((c, i) => ({ code: c.d.code, name: c.d.name, team: c.d.team, colour: c.d.colour, m: c.m, t: c.finT || 0, out: c.finT ? "" : (c.out || "did not finish"), heat: race.heat + 1, pos: c.finT ? i + 1 : 0 }));
-  race.results = rows; race.qual = race.qual.filter(r => r.heat !== race.heat + 1).concat(rows); saveBest(rows); updateBoard(); showResults(rows); updateLineup();
+  race.results = rows; saveBest(rows); const note = afterHeat(rows); updateKingInfo(); updateBoard(); showResults(rows, note); updateLineup();
 }
 
 /* ---------- best times kept on this device ---------- */
@@ -739,41 +809,56 @@ function setCaption(t) { say(t); }
 const fmt = t => t.toFixed(2);
 function rowHTML(pos, c, right, cls = "") { return `<div class="row ${cls}"><span class="pos">${pos}</span><span class="sw" style="background:${c.colour}"></span><span class="code">${c.code}</span><span class="nm">${c.name}</span><span class="tm">${right}</span></div>`; }
 function updateLineup() {
-  if (race.phase === "lineup") { $("lineupTitle").textContent = `Heat ${race.heat + 1} lineup`; $("lineupRows").innerHTML = race.cars.map(c => rowHTML("L" + c.lane, c.d, c.m + " g")).join(""); return; }
-  $("lineupTitle").textContent = race.phase === "done" ? `Heat ${race.heat + 1} result` : `Heat ${race.heat + 1} live`;
+  if (race.phase === "lineup") { $("lineupTitle").textContent = `${race.label}: lineup`; $("lineupRows").innerHTML = race.cars.map(c => rowHTML("L" + c.lane, { ...c.d, code: (TOUR.king && TOUR.king.code === c.d.code ? "♛" : "") + c.d.code }, c.m + " g")).join(""); return; }
+  $("lineupTitle").textContent = race.phase === "done" ? `${race.label}: result` : `${race.label}: live`;
   const ord = carsInOrder(), lead = ord[0];
   $("lineupRows").innerHTML = ord.map((c, i) => { const right = c.finT ? fmt(c.finT) : OUT_ST.has(c.status) || c.status === "roof" ? "OUT" : c.status === "flip" ? "FLIP!" : i === 0 || lead.finT ? "" : "+" + ((lead.s - c.s)/Math.max(c.v, 6)).toFixed(1);
     return rowHTML(i + 1, c.d, right, (c.finT && i === 0 ? "win " : "") + (OUT_ST.has(c.status) || c.status === "roof" ? "dnf" : "")); }).join("");
 }
 function updateBoard() {
-  const q = race.qual.slice().sort((a, b) => (a.t || 999) - (b.t || 999)); const fastest = q.find(r => r.t);
-  $("boardRows").innerHTML = q.length ? q.map((r, i) => rowHTML(r.t ? i + 1 : "-", r, r.t ? fmt(r.t) : "DNF", (r === fastest ? "win " : "") + (r.t ? "" : "dnf"))).join("") : `<div class="note">Times from each heat land here.</div>`;
+  const k = TOUR.king, st = TOUR.stage, order = ["qual", "qf", "final", "king"], at = order.indexOf(st === "done" ? "king" : st);
+  $("kingLine").innerHTML = k ? `♛ King ${DBY[k.code].name}<small>Since ${k.since}. ${k.defences || 0} defence${k.defences === 1 ? "" : "s"}. Sits out and waits for the winner.</small>` : `No King yet<small>The winner of this tournament is crowned.</small>`;
+  const head = (key, extra = "") => `<div class="stage ${key === st ? "cur" : ""}"><span>${STAGE_NAME[key]}</span><span>${extra}</span></div>`, line = (a, b) => `<div class="line"><span class="who">${a}</span><span class="dim">${b}</span></div>`;
+  let h = "";
+  // qualifying: every time so far, with the cars that go through marked
+  const qrows = TOUR.res.qual.filter(Boolean).flat(), done = TOUR.res.qual.filter(Boolean).length, nq = st === "qual" ? TOUR.heats.length : Math.max(done, 1);
+  const adv = new Set(); TOUR.res.qual.forEach(r => r && r.slice(0, 2).forEach(x => adv.add(x.code))); if (st !== "qual" || done === TOUR.heats.length) qualifiers().all.forEach(x => adv.add(x.code));
+  h += head("qual", `${done}/${nq}`);
+  if (at === 0) { const q = qrows.slice().sort((a, b) => (a.t || 999) - (b.t || 999)); h += q.length ? q.map((r, i) => rowHTML(r.t ? i + 1 : "-", r, r.t ? fmt(r.t) : "DNF", (adv.has(r.code) ? "adv " : "") + (r.t ? "" : "dnf"))).join("") : `<div class="note">Top two of each heat go through, plus the fastest of the rest.</div>`; }
+  else h += line(`${adv.size} through`, (qrows.slice().sort((a, b) => (a.t || 999) - (b.t || 999))[0] || {}).code ? `fastest ${qrows.slice().sort((a, b) => (a.t || 999) - (b.t || 999))[0].code}` : "");
+  if (at >= 1) { h += head("qf"); (st === "qf" ? TOUR.heats : TOUR.res.qf.map((r, i) => null)).forEach((_, i) => { const r = TOUR.res.qf[i];
+      h += line(`QF${i + 1} ${r ? r[0].code : ""}`, r ? r.slice(1).map(x => x.code).join(" ") : (TOUR.heats[i] || []).map(d => d.code).join(" ")); }); }
+  if (at >= 2) { h += head("final"); const r = TOUR.res.final[0]; h += r ? line(r[0].code + " wins", r.slice(1).map(x => x.code).join(" ")) : line((TOUR.heats[0] || []).map(d => d.code).join(" "), ""); }
+  if (at >= 3 && TOUR.champ && (st === "king" || TOUR.res.king.length)) { h += head("king", "first to 2"); h += line(scoreLine(), ""); }
+  if (st === "done") h += `<div class="note" style="color:var(--gold)">${TOUR.outcome}</div>`;
+  $("boardRows").innerHTML = h;
   const b = loadBest(); $("bestRows").innerHTML = b.length ? b.slice(0, 5).map((r, i) => { const d = DRIVERS.find(x => x.code === r.code) || { colour: "#888", name: r.code, code: r.code }; return rowHTML(i + 1, { ...d, code: r.code }, fmt(r.t)); }).join("") : `<div class="note">No times yet on this device.</div>`;
-  const left = race.heats.length - new Set(race.qual.map(r => r.heat)).size; $("boardNote").textContent = left > 0 ? `${left} heat${left > 1 ? "s" : ""} left in qualifying.` : "Qualifying done. The tournament, the final and the King come in the next round of the build.";
+  $("boardNote").textContent = "";
 }
-function showResults(rows) {
-  const last = race.heat >= race.heats.length - 1; $("resTitle").textContent = `Heat ${race.heat + 1} result`;
-  const w = rows[0]; $("resSub").textContent = w && w.t ? `${w.name} wins in ${fmt(w.t)} seconds.` : "Nobody made it to the bottom!";
+function showResults(rows, note = "") {
+  $("resTitle").textContent = `${race.label} result`;
+  const w = rows[0]; $("resSub").textContent = note.startsWith("Nobody finished") ? note : (w && w.t ? `${w.name} wins in ${fmt(w.t)} seconds. ` : `Nobody made it to the bottom, so ${w.code} wins for going furthest. `) + note;
   $("resRows").innerHTML = rows.map((r, i) => rowHTML(r.t ? r.pos : "-", r, r.t ? fmt(r.t) + " s" : r.out, (i === 0 && r.t ? "win " : "") + (r.t ? "" : "dnf"))).join("");
-  $("resNext").textContent = last ? "Start a new draw" : `Heat ${race.heat + 2}`; $("results").style.display = "block";
-  $("btnStart").disabled = false; $("btnStart").textContent = last ? "New draw" : "Next heat";
+  $("resNext").textContent = nextLabel(); $("results").style.display = "block";
+  $("btnStart").disabled = false; $("btnStart").textContent = nextLabel();
 }
 function hideResults() { $("results").style.display = "none"; }
-function nextHeat() { if (race.heat >= race.heats.length - 1) newDraw(); else startHeatSetup(race.heat + 1); }
+function nextHeat() { if (TOUR.stage === "done") return newTournament(); if (race.heat < TOUR.heats.length - 1) return startHeatSetup(race.heat + 1); advanceStage(); }
 $("btnStart").onclick = () => race.phase === "lineup" ? dropGate() : race.phase === "done" ? nextHeat() : null;
 $("resNext").onclick = nextHeat; $("resWatch").onclick = hideResults;
 $("btnDraw").onclick = newDraw;
 document.querySelectorAll(".cam").forEach(b => b.onclick = () => setCam(b.dataset.cam));
+$("btnFast").onclick = () => { opts.speed = opts.speed > 1 ? 1 : 3; $("btnFast").classList.toggle("on", opts.speed > 1); };
 $("btnSlow").onclick = () => { opts.slowmo = !opts.slowmo; $("btnSlow").classList.toggle("on", opts.slowmo); };
 $("btnVoice").onclick = () => { opts.voice = !opts.voice; $("btnVoice").classList.toggle("on", opts.voice); $("btnVoice").textContent = opts.voice ? "Voice on" : "Voice off"; if (!opts.voice && window.speechSynthesis) speechSynthesis.cancel(); };
 $("btnLabels").onclick = () => { opts.labels = !opts.labels; $("btnLabels").classList.toggle("on", opts.labels); race.cars.forEach(c => c.model.tag.visible = opts.labels); };
 addEventListener("keydown", e => { if (e.target && e.target.tagName === "INPUT") return; const k = e.key;
-  if (k === " ") { e.preventDefault(); $("btnStart").onclick(); } const cams = { 1: "auto", 2: "corner", 3: "chase", 4: "heli", 5: "gate" }; if (cams[k]) setCam(cams[k]); });
+  if (k === " ") { e.preventDefault(); $("btnStart").onclick(); } const cams = { 1: "auto", 2: "corner", 3: "chase", 4: "heli", 5: "gate" }; if (cams[k]) setCam(cams[k]); if (k === "f" || k === "F") $("btnFast").onclick(); });
 
 /* ---------- main loop ---------- */
 let lastT = 0, uiT = 0;
 function update(dtReal) {
-  const dt = dtReal*race.ts; updateRace(dt);
+  const dt = dtReal*race.ts*opts.speed; updateRace(dt);
   race.cars.forEach(c => { placeCar(c); const sp = c.status === "fly" || c.status === "out" || c.status === "roof" ? 0 : c.v; c.wheelA += sp/.36*dt; c.model.wheels.forEach(w => w.rotation.z = -c.wheelA); });
   updateCamera(dtReal); updateSun(); updateLamps();
   if (capT > 0) { capT -= dtReal; if (capT <= 0) $("caption").classList.remove("on"); }
@@ -781,8 +866,8 @@ function update(dtReal) {
   $("timer").textContent = race.phase === "lineup" ? "0.00" : race.phase === "done" && race.results[0] && race.results[0].t ? fmt(race.results[0].t) : fmt(Math.max(0, race.t));
 }
 function frame(now) { requestAnimationFrame(frame); const dt = lastT ? clamp((now - lastT)/1000, 0, .05) : 1/60; lastT = now; update(dt); renderer.render(scene, camera); }
-newDraw(); updateCamera(1); requestAnimationFrame(frame);
-window.__dh = { race, track, PIECES, update, dropGate, startHeatSetup, newDraw, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
+newTournament(); updateCamera(1); requestAnimationFrame(frame);
+window.__dh = { race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
 </script>
 </body>
 </html>
