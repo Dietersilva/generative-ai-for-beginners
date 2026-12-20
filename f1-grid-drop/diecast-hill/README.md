@@ -17,6 +17,11 @@ A new game, built from scratch. Only the cars and the 22 drivers come from F1 Be
 - The King is kept on the device between visits (with the date and number of defences), wears a gold crown on the car and a gold name tag, and sits out the tournament until the challenge.
 - The right-hand board shows every stage. **Fast ×3** (or F) speeds up a heat.
 
+## Round 4: intros, replays and night races
+- **Announcer intros:** each heat opens with a title card (stage and what's at stake), then the camera visits each car behind the gate with its lane, name, team, weight and qualifying form (the King gets his defences). Dropping the gate skips it. With Voice on, the browser reads it out.
+- **Replays:** every heat is recorded. Watch replay (or R) plays it back with the race cameras, the crash views and the photo-finish slow motion.
+- **Night races:** the Night button (or N) darkens the room; street lamps, half the town's windows and the shop signs light up. The choice is remembered on the device.
+
 ## Round 3: the model town
 - About 90 buildings line the road: chalets at the start, a gas station and shops round the hairpin, a main street of shops through the S-bends, a church and a hotel at the split, barns at the bottom of the drop and a high street down the finish straight.
 - Shops have striped awnings and signs (Bakery, Diner, Grocer, Bank, Ice Cream and more). Town buildings sit on sidewalks with townspeople standing out front; some houses have a parked car.
