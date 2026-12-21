@@ -104,7 +104,7 @@
   #recStop { position: fixed; top: 12px; right: 12px; z-index: 30; display: none; background: #c8202a; color: #fff; border: 0; border-radius: 999px; padding: 8px 14px; font-weight: 800; }
   #recDone { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(460px, 92vw); padding: 14px 16px 16px; display: none; z-index: 31; }
   #recDone video { width: 100%; max-height: 40vh; margin: 8px 0; background: #000; border-radius: 8px; }
-  #recDone a { display: inline-block; padding: 8px 14px; border-radius: 8px; background: #ffd23f; color: #111; font-weight: 800; text-decoration: none; margin-right: 8px; }
+  #recDone #recSave { background: #ffd23f; color: #111; font-weight: 800; margin-right: 8px; }
 </style>
 </head>
 <body>
@@ -117,7 +117,7 @@
 <div id="intro" class="panel"><div class="k" id="introKicker"></div><div class="big" id="introBig"></div><div class="sm" id="introSmall"></div></div>
 <div id="replayBadge">REPLAY</div>
 <button id="recStop">● Stop recording</button>
-<div id="recDone" class="panel"><h3>Recording saved</h3><div id="recInfo"></div><video id="recVid" controls playsinline></video><div class="btns"><a id="recSave" class="go" href="#">Save video</a><button id="recClose">Close</button></div></div>
+<div id="recDone" class="panel"><h3>Recording saved</h3><div id="recInfo"></div><video id="recVid" controls playsinline></video><div class="btns"><button id="recSave" class="go">Save video</button><button id="recClose">Close</button></div></div>
 <div id="sndNote" class="panel">Tap anywhere for sound</div>
 <div id="results" class="panel"><h3 id="resTitle">Heat 1 result</h3><div class="sub" id="resSub"></div><div id="resRows"></div>
   <div class="btns"><button id="resReplay">Watch replay</button><button id="resWatch">Look around</button><button id="resNext" class="go">Next heat</button></div></div>
@@ -1400,12 +1400,17 @@ const REC = (() => {
   function save() { try { if (R.dest && SND.out) SND.out.disconnect(R.dest); } catch (e) {} R.dest = null;
     const blob = new Blob(R.chunks, { type: R.mime.split(";")[0] }), url = URL.createObjectURL(blob), d = new Date(), p2 = n => String(n).padStart(2, "0");
     const name = `bezerk-downhill-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.${R.ext}`, secs = Math.round((performance.now() - R.t0)/1000);
-    const a = $("recSave"); a.href = url; a.download = name; $("recInfo").textContent = `${R.ext.toUpperCase()} video, ${Math.floor(secs/60)}:${p2(secs % 60)} long, ${(blob.size/1e6).toFixed(1)} MB`; $("recVid").src = url; $("recDone").style.display = "block";
-    try { a.click(); } catch (e) {} R.last = { blob, name, size: blob.size, mime: R.mime }; }
+    $("recInfo").textContent = `${R.ext.toUpperCase()} video, ${Math.floor(secs/60)}:${p2(secs % 60)} long, ${(blob.size/1e6).toFixed(1)} MB`; $("recVid").src = url; $("recDone").style.display = "block";
+    R.last = { blob, name, size: blob.size, mime: R.mime }; }
+  // saving goes through the page's download permission (a plain link does nothing in the viewer)
+  let DL = null; (async () => { for (let i = 0; i < 30 && !(window.claude && window.claude.use); i++) await new Promise(r => setTimeout(r, 100)); try { if (window.claude && window.claude.use) DL = await window.claude.use("downloads"); } catch (e) {} })();
+  R.save = async () => { const L = R.last, note = $("recInfo"); if (!L) return; if (!DL) { note.textContent = "Saving isn't available in this view. Open the page in Chrome on a computer or phone to save it."; return; }
+    try { await DL.save({ filename: L.name, data: L.blob }); note.textContent = `Saved as ${L.name}`; }
+    catch (e) { const c = e && e.code; note.textContent = c === "declined" ? "Not saved. Tap Save video to try again." : c === "host_unavailable" ? "This app can't save files. Open the page in Chrome to save the video." : c === "rate_limited" ? "One moment, then tap Save video again." : c === "too_large" ? "The video is too big to save here. Record a shorter run." : "Saving didn't work in this view. Open the page in Chrome to save it."; } };
   return R;
 })();
 $("btnRec").onclick = () => REC.on ? REC.stop() : REC.start();
-$("recStop").onclick = () => REC.stop(); $("recClose").onclick = () => { $("recDone").style.display = "none"; };
+$("recStop").onclick = () => REC.stop(); $("recSave").onclick = () => REC.save(); $("recClose").onclick = () => { $("recDone").style.display = "none"; };
 function frame(now) { requestAnimationFrame(frame); const dt = lastT ? clamp((now - lastT)/1000, 0, .05) : 1/60; lastT = now; update(dt); renderer.render(scene, camera); if (REC.on) REC.draw(); }
 if ((() => { try { return localStorage.getItem(NIGHT_KEY) === "1"; } catch (e) { return false; } })()) applyNight(true);
 if ((() => { try { return localStorage.getItem(RAIN_KEY) === "1"; } catch (e) { return false; } })()) applyRain(true); else FX.sky(!!opts.night, false);
