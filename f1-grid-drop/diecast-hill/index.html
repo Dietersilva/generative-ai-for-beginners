@@ -758,6 +758,76 @@ FINISH_WIDE = (() => { const tgt = []; for (const ds of [-10, 0, 10, 20]) for (c
     if (roomy && clear(p)) return p; }
   return roadPoint(track.finish + 6, 0, 22); })(); // nothing clear at the roadside: look down from above the finish
 
+/* ---------- cameras that can always see the cars. The roadside cameras used to be placed before the town was built, so a house, a lamp,
+   a tree or the hill itself could stand between a camera and the road. Now every roadside spot is checked against the hill, the buildings,
+   the dinosaurs, trees, lamps, signs and stands before it is used, and a camera that loses sight of the cars during a race cuts away. The
+   checked spots are kept on the device, so this work is done once. ---------- */
+const VIS = (() => {
+  const V = { sph: [], spots: [], next: 0, done: false, cand: 0, best: null, rc: new THREE.Raycaster(), list: [], cur: null, bad: null, blockT: 0, n: 0 };
+  scene.updateMatrixWorld(true);
+  world.traverse(o => { if (!o.isMesh || o.isSprite || o.isPoints) return; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+    const tris = (g.index ? g.index.count : g.attributes.position.count)/3;
+    if (o.isInstancedMesh) { const m = new THREE.Matrix4(), c = new THREE.Vector3(), sc = new THREE.Vector3(), q = new THREE.Quaternion(); // trees, rocks, people, fans: one ball each
+      for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); m.premultiply(o.matrixWorld); c.copy(g.boundingSphere.center).applyMatrix4(m); m.decompose(new THREE.Vector3(), q, sc); V.sph.push(c.x, c.y, c.z, g.boundingSphere.radius*Math.max(sc.x, sc.y, sc.z)*.85); } }
+    else if (tris <= 1500 && g.boundingSphere.radius <= 120) V.list.push(o); });
+  V.sph = Float32Array.from(V.sph); V.box = V.list.map(o => new THREE.Box3().setFromObject(o)); // posts, lamps and signs are thin, so rays can slip past them: keep the camera off their boxes
+  // the hill, the houses and the dinosaurs are checked on the height grid; small things (trees, lamps, signs, stands, posts) by a ray
+  const _d = new THREE.Vector3();
+  V.clear = (a, b, pad = .3) => { const n = Math.ceil(a.distanceTo(b)/1.2);
+    for (let k = 1; k < n; k++) { const t = k/n; if (obstH(lerp(a.x, b.x, t), lerp(a.z, b.z, t)) > lerp(a.y, b.y, t) - pad) return false; }
+    _d.subVectors(b, a); const L = _d.length(); if (L < 1.5) return true; _d.divideScalar(L); return !V.hit(a, _d, .2, L - 1.2); };
+  V.hit = (a, d, n0, n1) => { const S = V.sph; for (let i = 0; i < S.length; i += 4) { const cx = S[i] - a.x, cy = S[i + 1] - a.y, cz = S[i + 2] - a.z, r = S[i + 3];
+      const t = cx*d.x + cy*d.y + cz*d.z; if (t < n0 - r || t > n1 + r) continue; const tt = Math.min(n1, Math.max(n0, t)), ex = cx - d.x*tt, ey = cy - d.y*tt, ez = cz - d.z*tt; if (ex*ex + ey*ey + ez*ez < r*r) return true; }
+    V.rc.set(a, d); V.rc.near = n0; V.rc.far = n1; return V.rc.intersectObjects(V.list, false).length > 0; };
+  const LAT = [-(HALF - 1.2), 0, HALF - 1.2], tgt = (s, dd) => roadPoint(s, dd, .7);
+  const CAND = [[5, 3.6], [7.5, 4.8], [10.5, 6.5], [3, 5.5], [6, 9], [14, 9], [9, 13], [18, 15]]; // out from the rail, height above the road
+  const STEP = 6, FIRST = track.gate + 16, LAST = track.finish - 6;
+  const _o = new THREE.Vector3(), _q = new THREE.Vector3(), near = (p, dx, dy, dz, far) => V.hit(p, _q.set(dx, dy, dz).normalize(), 0, far);
+  function roomy(p) { for (const b of V.box) if (b.distanceToPoint(p) < 2.6) return false; for (let a = 0; a < 8; a++) { const ca = Math.cos(a*Math.PI/4), sa = Math.sin(a*Math.PI/4); if (obstH(p.x + ca*2.2, p.z + sa*2.2) > p.y - .6) return false;
+      if (near(p, ca, 0, sa, 3) || near(p, ca, -.8, sa, 3.5) || near(p, ca, .6, sa, 4)) return false; } // no tree, lamp, sign, stand or person right beside the camera
+    return !near(p, 0, 1, 0, 6) && !near(p, .5, 1, 0, 5) && !near(p, -.5, 1, 0, 5) && !near(p, 0, 1, .5, 5) && !near(p, 0, 1, -.5, 5); } // and nothing overhead
+  function spotAt(s, i) { const [dx, h] = CAND[i >> 1], sd = i & 1 ? -1 : 1, ry = frameAt(s).P.y, p = roadPoint(s, sd*(HALF + dx), h), gy = obstH(p.x, p.z);
+    if (gy + 1.4 > p.y) { if (gy + 1.4 - ry > h + 5) return null; p.y = gy + 1.4; } return roomy(p) ? p : null; }
+  function reach(p, s) { // how far back up the road this spot sees the whole width of it
+    for (const dd of LAT) if (!V.clear(p, tgt(Math.min(s + 3, track.L - 4), dd), .9)) return 0;
+    let r = 0; for (let b = 4; b <= 52; b += 4) { const q = s - b; if (q < track.gate + 1) break; for (const dd of LAT) if (!V.clear(p, tgt(q, dd), .9)) return r; r = b; } return r; }
+  const KEY = "bezerkDownhill.cams", SIG = `v5:${track.L.toFixed(2)}:${track.finish.toFixed(2)}:${TOWN.n}:${V.list.length}:${V.sph.length}`;
+  { const c = loadJSON(KEY, null); if (c && c.sig === SIG && Array.isArray(c.spots)) { V.spots = c.spots.map(([s, x, y, z, r]) => ({ s, P: new THREE.Vector3(x, y, z), r })); V.done = true; } }
+  // one candidate spot per step, a few each frame, so the page never stalls; the first spots are ready long before the cars get there
+  V.work = ms => { if (V.done) return; const t0 = performance.now();
+    while (performance.now() - t0 < ms) { const s = FIRST + V.next*STEP;
+      if (s > LAST) { V.done = true; saveJSON(KEY, { sig: SIG, spots: V.spots.map(o => [+o.s.toFixed(2), +o.P.x.toFixed(3), +o.P.y.toFixed(3), +o.P.z.toFixed(3), o.r]) }); return; }
+      const p = spotAt(s, V.cand); if (p) { const r = reach(p, s); if (!V.best || r > V.best.r) V.best = { s, P: p, r }; }
+      V.cand++; if (V.cand >= CAND.length*2 || (V.best && V.best.r >= 40)) { if (V.best && V.best.r >= 8) V.spots.push(V.best); V.best = null; V.cand = 0; V.next++; } } };
+  V.ready = s => V.done || FIRST + V.next*STEP > s + 60;
+  // the roadside camera for the leading pack: a checked spot about 36 m ahead that sees back to the leader; it holds until the leader passes
+  // it, and cuts to the next one if the cars go out of its sight (behind a wreck, round a bend it can't see)
+  const _pk = new THREE.Vector3();
+  V.pick = (lead, dt) => { const ls = lead.s; let c = V.cur;
+    if (c && (ls > c.s + 3 || c.s - ls > c.r + 2)) c = null;
+    if (c && ++V.n % 3 === 0) { packPoint(_pk); _pk.y += .5; V.blockT = V.clear(c.P, _pk, .1) ? 0 : V.blockT + dt*3; if (V.blockT > .3) { V.bad = c; c = null; } }
+    if (!c) { let best = null; for (const p of V.spots) { const ahead = p.s - ls; if (p === V.bad || ahead < 8 || ahead > p.r) continue;
+        if (!best || Math.abs(ahead - 36) < Math.abs(best.s - ls - 36)) best = p; }
+      c = best; V.blockT = 0; }
+    if (c !== V.cur) camState.cut = true; V.cur = c; return c; };
+  // a crash: the checked spot that sees the crashed car best, or none (then the camera stays where it is)
+  V.crashSpot = car => { _pk.copy(car.P); _pk.y += .4; let best = null;
+    for (const p of V.spots) { const ahead = p.s - car.s; if (ahead < 4 || ahead > Math.min(44, p.r + 6)) continue; if (best && Math.abs(ahead - 14) >= Math.abs(best.s - car.s - 14)) continue; if (V.clear(p.P, _pk, .1)) best = p; }
+    return best ? best.P : null; };
+  // the finish camera during the race: beside the road just past the line, looking back up at the cars as they cross it
+  V.finish = (() => { const looks = []; for (const b of [-18, -10, -3, 1]) for (const dd of LAT) looks.push(tgt(track.finish + b, dd)); for (const b of [-12, -3]) for (const sd of [1, -1]) looks.push(roadPoint(track.finish + b, sd*(HALF + 2.5), 1.8));
+    for (const ds of [10, 14, 7, 18, 4]) for (const [dx, h] of [[4, 3.2], [6, 4.5], [9, 6.5], [1.2, 3.4], [1.6, 4.8], [2.2, 6.2]]) for (const sd of [1, -1]) {
+      const ry = frameAt(track.finish + ds).P.y, p = roadPoint(track.finish + ds, sd*(HALF + dx), h), gy = obstH(p.x, p.z); if (gy + 1.4 > p.y) { if (gy + 1.4 - ry > h + 4) continue; p.y = gy + 1.4; }
+      if (roomy(p) && looks.every(q => V.clear(p, q))) return p; }
+    for (const [ds, h] of [[3.5, 4.2], [3.5, 3.2], [16, 7]]) { const top = roadPoint(track.finish + ds, 0, h); if (roomy(top) && looks.every(q => V.clear(top, q))) return top; }
+    return FINISH_CAM.clone(); })();
+  // the after-race camera, checked the same way, so no stand, lamp or fan is in front of it
+  V.wide = (() => { const looks = []; for (const ds of [-8, 2, 12, 22]) for (const dd of LAT) looks.push(tgt(track.finish + ds, dd)); for (const ds of [2, 16]) for (const sd of [1, -1]) looks.push(roadPoint(track.finish + ds, sd*(HALF + 2.5), 1.8));
+    for (const sd of [1, -1]) for (const ds of [14, 8, 20, 4, 26, 32]) for (const [dx, h] of [[8, 8], [5, 6], [11, 11], [3, 7], [1.6, 5.5]]) {
+      const p = roadPoint(track.finish + ds, sd*(HALF + dx), h); p.y = Math.max(p.y, obstH(p.x, p.z) + 1.4); if (roomy(p) && looks.every(q => V.clear(p, q))) return p; }
+    return FINISH_WIDE.clone(); })();
+  return V;
+})();
 /* ---------- cars ---------- */
 const weightOf = code => 65 + hashStr(code + "weight") % 51; // grams, 65 to 115, the same every time for each driver
 const carsGroup = new THREE.Group(); scene.add(carsGroup);
@@ -1097,25 +1167,27 @@ function updateCamera(dt) {
   if (camState.user === "auto" && (race.phase === "race" || race.phase === "replay")) { const lead = carsInOrder().find(c => RUNNING(c) || c.status === "fin");
     if (race.ts < 1 || race.t - camState.finishHold < 1.6) mode = "finish";
     else if (race.t < 2.4) mode = "gate";
-    else if (lead && lead.s > track.finish - 22 && lead.s < track.finish + 30) mode = "finish";
-    else if (camState.hot && race.t - camState.hot.t < 2) mode = "crash";
+    else if (lead && lead.s > track.finish - 22) mode = "finish";
+    else if (camState.hot && race.t - camState.hot.t < 2 && (camState.crashFor === camState.hot.c ? camState.crashPos : (camState.crashFor = camState.hot.c, camState.crashPos = VIS.crashSpot(camState.hot.c)))) mode = "crash";
     else mode = "corner"; }
-  if (mode !== "crash") camState.crashPos = null;
+  if (mode !== "crash" && !(camState.hot && race.t - camState.hot.t < 2)) { camState.crashPos = null; camState.crashFor = null; }
   if (race.phase === "done" && camState.user === "auto") mode = "finish";
   if (race.phase === "lineup" && camState.user === "auto") mode = "gate";
   if (mode !== camState.lastMode) { camState.cut = true; camState.lastMode = mode; }
   let fov = 40; const f = focusCar();
   if (mode === "gate") { roadPoint(-2, 0, 5.5, _pos); if (race.phase === "race" && race.t > .6) { const l = carsInOrder()[0]; _look.copy(l.P).lerp(roadPoint(l.s + 30, 0, 0), .5); } else roadPoint(track.gate + 22, 0, -2, _look); fov = 46; }
   else if (mode === "corner") { const lead = carsInOrder().find(c => RUNNING(c)) || carsInOrder()[0];
-    let pick = CORNERS.findIndex(cn => cn.s > lead.s - 4); if (pick < 0) pick = CORNERS.length - 1;
-    if (pick !== camState.corner) { camState.corner = pick; camState.cut = true; }
-    const cn = CORNERS[pick]; _pos.copy(cn.P); packPoint(_look); _look.y += .4; const dist = _pos.distanceTo(_look); fov = clamp(1400/Math.max(dist, 1), 22, 52); }
-  else if (mode === "finish") { _pos.copy(FINISH_CAM); if (race.phase === "done") { _pos.copy(FINISH_WIDE); packPoint(_look); fov = 44; }
-    else { const fins = race.cars.filter(c => RUNNING(c) || c.status === "fin").sort((a, b) => Math.abs(a.s + CAR_HL - track.finish) - Math.abs(b.s + CAR_HL - track.finish)); _look.copy(roadPoint(track.finish - 3, -2, 0)); const ld = carsInOrder().find(c => RUNNING(c) || c.status === "fin"); if (ld && ld.s > track.finish - 30 && ld.s < track.finish + 8) _look.lerp(ld.P, .45); fov = 44; } }
-  else if (mode === "crash") { const c = camState.hot.c; if (!camState.crashPos || camState.crashFor !== c) { camState.crashFor = c; const sd = c.dd >= 0 ? -1 : 1; camState.crashPos = camSpot(c.s + 14, (HALF + 2.3)*sd, 4.5); camState.cut = true; }
-    _pos.copy(camState.crashPos); _look.copy(c.P); fov = 40; }
+    const sp = VIS.pick(lead, dt); /* a checked roadside spot that can see the cars; none yet: ride along behind the pack */
+    if (sp) { _pos.copy(sp.P); packPoint(_look); _look.y += .4; const dist = _pos.distanceTo(_look); fov = clamp(1500/Math.max(dist, 1), 20, 50); }
+    else { const fr = frameAt(lead.s); packPoint(_look); _pos.copy(_look).addScaledVector(fr.F, -12).addScaledVector(fr.U, 5); if (!VIS.clear(_pos, _look, .2)) _pos.addScaledVector(fr.U, 7); _look.addScaledVector(fr.F, 4); fov = 50; } }
+  else if (mode === "finish") { _pos.copy(VIS.finish); if (race.phase === "done") { _pos.copy(VIS.wide); packPoint(_look); fov = clamp(1100/Math.max(_pos.distanceTo(_look), 1), 26, 44); }
+    else { const ld = carsInOrder().find(c => RUNNING(c) || c.status === "fin"), past = race.ts === 1 && ld && ld.s > track.finish + 14 && !race.cars.some(c => RUNNING(c) && c.s < track.finish && c.s > track.finish - 40);
+      if (past) { if (!camState.wide) { camState.wide = true; camState.cut = true; } _pos.copy(VIS.wide); packPoint(_look); fov = clamp(1100/Math.max(_pos.distanceTo(_look), 1), 26, 44); } /* everyone near the line is over it: the wide view of the run-off */
+      else { camState.wide = false; _look.copy(roadPoint(track.finish - 3, -2, 0)); if (ld && ld.s > track.finish - 30 && ld.s < track.finish + 8) _look.lerp(ld.P, .45); fov = 44; } } }
+  else if (mode === "crash") { const c = camState.hot.c; if (camState.crashFor !== c) { camState.crashFor = c; camState.crashPos = VIS.crashSpot(c); camState.cut = true; }
+    _pos.copy(camState.crashPos); _look.copy(c.P); fov = clamp(1100/Math.max(_pos.distanceTo(_look), 1), 26, 44); }
   else if (mode === "chase") { const c = f; const fr = frameAt(c.status === "fly" || c.status === "out" ? c.s : c.s); _pos.copy(c.P).addScaledVector(fr.F, -10).addScaledVector(fr.U, 3.6); if (c.status === "fly" || c.status === "out") _pos.copy(c.P).add(new THREE.Vector3(-8, 6, -8)); _look.copy(c.P).addScaledVector(fr.F, 5); fov = 52; }
-  else if (mode === "heli") { const c = f; _look.copy(c.P); _pos.copy(c.P).add(new THREE.Vector3(30, 46, 34)); fov = 40; }
+  else if (mode === "heli") { const c = f; _look.copy(c.P); _pos.copy(c.P).add(new THREE.Vector3(17, 26, 19)); if (!VIS.clear(_pos, _look, .3)) _pos.copy(c.P).add(new THREE.Vector3(30, 46, 34)); fov = 36; }
   if (race.phase === "lineup" && camState.user === "auto" && INTRO.on && INTRO.shown >= 0 && race.cars[INTRO.shown]) { const c = race.cars[INTRO.shown], k = INTRO.t - (INTRO.shown + 1)*INTRO.per;
     roadPoint(c.s - 7.5 + k*.6, c.dd + 3, 2.8, _pos); _look.copy(c.P); _look.y += .4; fov = 34; }
   else if (race.phase === "lineup" && camState.user === "auto") { const t = performance.now()/1000; roadPoint(-4 + Math.sin(t*.2)*1.5, Math.sin(t*.13)*3, 5 + Math.sin(t*.17), _pos); roadPoint(track.gate + 2, 0, 0, _look); fov = 48; }
@@ -1383,7 +1455,7 @@ function update(dtReal) {
     race.cars.forEach(c => { placeCar(c); const sp = c.status === "fly" || c.status === "out" || c.status === "roof" ? 0 : c.v; c.wheelA += sp/.36*dt; c.model.wheels.forEach(w => w.rotation.z = -c.wheelA); });
     if (race.phase === "race") recordFrame(); }
   for (const c of race.cars) { c.estV = dtReal > 0 && c.prevS !== undefined ? Math.abs(c.s - c.prevS)/dtReal : 0; c.prevS = c.s; }
-  updateSound(dtReal); if ((SND.noteT = (SND.noteT || 0) - dtReal) <= 0) { SND.noteT = .5; soundState(); } updateIntro(dtReal); updateCamera(dtReal); updateSun(); updateLamps(); FX.update(dtReal); REC.tick(dtReal); PICK.tick();
+  updateSound(dtReal); if ((SND.noteT = (SND.noteT || 0) - dtReal) <= 0) { SND.noteT = .5; soundState(); } updateIntro(dtReal); VIS.work(race.phase === "race" ? 3 : 10); updateCamera(dtReal); updateSun(); updateLamps(); FX.update(dtReal); REC.tick(dtReal); PICK.tick();
   uiT -= dtReal; if (uiT <= 0 && race.phase === "race") { uiT = .2; updateLineup(); }
   $("timer").textContent = race.phase === "lineup" ? "0.00" : race.phase === "replay" ? fmt(Math.max(0, REP.t)) : race.phase === "done" && race.results[0] && race.results[0].t ? fmt(race.results[0].t) : fmt(Math.max(0, race.t));
 }
@@ -1465,7 +1537,7 @@ function frame(now) { requestAnimationFrame(frame); const dt = lastT ? clamp((no
 if ((() => { try { return localStorage.getItem(NIGHT_KEY) === "1"; } catch (e) { return false; } })()) applyNight(true);
 if ((() => { try { return localStorage.getItem(RAIN_KEY) === "1"; } catch (e) { return false; } })()) applyRain(true); else FX.sky(!!opts.night, false);
 newTournament(); updateCamera(1); requestAnimationFrame(frame);
-window.__dh = { PICK, SEASON, REC, FX, applyRain, camera, roadPoint, scene, hemi, sun, renderer, LOOK, PAINT, get FINISH_WIDE() { return FINISH_WIDE; }, unlockAudio: e => { SND.init(); tapStart(e); }, SND, F1, REP, INTRO, startReplay, stopReplay, applyNight, TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
+window.__dh = { VIS, PICK, SEASON, REC, FX, applyRain, camera, roadPoint, scene, hemi, sun, renderer, LOOK, PAINT, get FINISH_WIDE() { return FINISH_WIDE; }, unlockAudio: e => { SND.init(); tapStart(e); }, SND, F1, REP, INTRO, startReplay, stopReplay, applyNight, TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
 </script>
 </body>
 </html>

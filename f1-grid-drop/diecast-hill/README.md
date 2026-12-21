@@ -67,3 +67,7 @@ A new game, built from scratch. Only the cars and the 22 drivers come from F1 Be
 - Dec 21: die-cast toy details on top of F1 Bezerk's car (colours and liveries unchanged): glossier metal-flake paint, a metal base plate with rivets, chrome hub caps and axle pins, and a made-up race number on the nose (no real logos).
 - Dec 21: Pick your winner: before each heat a "Who wins this heat?" box lists the drivers; tap one to back them. The result panel says whether you called it, and the running score (right out of total) is saved on the device. Hidden while recording.
 - Dec 21: Season table in the Tournament board: points per heat 10, 6, 3, 1, plus heat wins, crashes (did not finish), tournament titles and King reigns per driver, saved across tournaments on the device. "New season" (tap twice) clears it.
+
+## Camera fix (Dec 21)
+- Cause: roadside and finish cameras were placed before the town was built and never checked, so houses, lamps, stands and the hill could block them. The finish camera during the race hid the cars crossing the line, so a race looked like it never finished.
+- Fix: every roadside camera spot is checked for a clear view (hill, buildings, dinosaurs, trees, lamps, signs, stands, people) before use; a camera that loses sight of the cars cuts away. Finish and after-race cameras are checked the same way. Spots are worked out a little each frame and kept on the device.
