@@ -1065,8 +1065,9 @@ function captionBusy() { return capT > 0; }
 /* ---------- the commentary box: two commentators, Barry calls the race and Jen adds colour. Captions always show; the voices use the
    phone's or computer's own speech, so nothing is paid for. Lines queue up instead of cutting each other off. ---------- */
 const CREW = { a: "Barry", b: "Jen" }, VOX = { q: [], busy: false, a: null, b: null, ok: true, last: -9, warned: false, timer: 0 };
-function pickVoices() { try { const all = speechSynthesis.getVoices(), en = all.filter(v => /^en/i.test(v.lang)); const pool = en.length ? en : all; if (!pool.length) return;
-  const m = pool.find(v => /male|daniel|david|george|guy|james|fred|alex/i.test(v.name) && !/female/i.test(v.name)), f = pool.find(v => /female|samantha|victoria|karen|zira|susan|serena|google uk english female|tessa|moira/i.test(v.name));
+function pickVoices() { try { const all = speechSynthesis.getVoices(), en = all.filter(v => /^en/i.test(v.lang)), gb = en.filter(v => /^en[-_]gb/i.test(v.lang) || /\b(uk|british|united kingdom)\b/i.test(v.name));
+  const pool = gb.length ? gb : en.length ? en : all; if (!pool.length) return; // British voices first, then any English
+  const m = pool.find(v => /male|daniel|arthur|oliver|george|ryan|thomas|david|guy|james|fred|alex/i.test(v.name) && !/female/i.test(v.name)), f = pool.find(v => /female|libby|sonia|serena|kate|martha|hazel|susan|stephanie|samantha|victoria|karen|zira|tessa|moira/i.test(v.name));
   VOX.a = m || pool[0]; VOX.b = f && f !== VOX.a ? f : (pool.find(v => v !== VOX.a) || pool[0]); } catch (e) {} }
 if (window.speechSynthesis) { pickVoices(); try { speechSynthesis.onvoiceschanged = pickVoices; } catch (e) {} } else VOX.ok = false;
 // Claude voices: on claude.ai the page can speak with Claude's own voices (the same way F1 Bezerk's hosts talk), which also works inside the
@@ -1130,8 +1131,9 @@ function soundState() { const n = $("sndNote"), c = SND.ctx;
 function checkVoices() { if (!opts.voice || VOX.checked) return; VOX.checked = true;
   setTimeout(() => { if (CLV.tts && !CLV.off) return; let n = 0; try { n = window.speechSynthesis ? speechSynthesis.getVoices().length : 0; } catch (e) {}
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance || n === 0) voiceProblem("no voices"); }, 2000); }
-function unlockAudio() { audioInit(); SND.tried = true; setTimeout(soundState, 600); if (SND.ctx && !SND.blip) { SND.blip = true; tone(660, .08, "sine", .05); } checkVoices(); if (window.speechSynthesis && !VOX.unlocked) { VOX.unlocked = true; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} pickVoices(); } }
-for (const ev of ["pointerdown", "touchstart", "keydown"]) addEventListener(ev, unlockAudio, { passive: true });
+function unlockAudio(e) { const tap = !e || /^(click|touchend|pointerup|keydown)$/.test(e.type) || e.type === "pointerdown" && e.pointerType === "mouse"; // phones only allow sound from a finished tap, not the moment a finger lands
+  audioInit(); SND.tried = true; setTimeout(soundState, 600); if (SND.ctx && !SND.blip) { SND.blip = true; tone(660, .08, "sine", .05); } checkVoices(); if (tap && window.speechSynthesis && !VOX.unlocked) { VOX.unlocked = true; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} pickVoices(); } }
+for (const ev of ["pointerdown", "touchstart", "pointerup", "touchend", "click", "keydown"]) addEventListener(ev, unlockAudio, { passive: true });
 function env(g, t, a, peak, dec) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + dec); }
 function tone(f, dur, type = "sine", vol = .2, slide = 0, delay = 0) { const c = SND.ctx; if (!c) return; const t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur); env(g, t, .005, vol, dur); o.connect(g).connect(SND.master); o.start(t); o.stop(t + dur + .05); }
 function burst(dur, type, f, q, vol, delay = 0) { const c = SND.ctx; if (!c) return; const t = c.currentTime + delay, src = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); src.buffer = SND.noise; src.playbackRate.value = .8 + Math.random()*.4; fl.type = type; fl.frequency.value = f; fl.Q.value = q; env(g, t, .004, vol, dur); src.connect(fl).connect(g).connect(SND.master); src.start(t, Math.random()*1.5, dur + .1); }
