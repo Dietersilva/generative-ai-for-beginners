@@ -1065,10 +1065,15 @@ function captionBusy() { return capT > 0; }
 /* ---------- the commentary box: two commentators, Barry calls the race and Jen adds colour. Captions always show; the voices use the
    phone's or computer's own speech, so nothing is paid for. Lines queue up instead of cutting each other off. ---------- */
 const CREW = { a: "Barry", b: "Jen" }, VOX = { q: [], busy: false, a: null, b: null, ok: true, last: -9, warned: false, timer: 0 };
-function pickVoices() { try { const all = speechSynthesis.getVoices(), en = all.filter(v => /^en/i.test(v.lang)), gb = en.filter(v => /^en[-_]gb/i.test(v.lang) || /\b(uk|british|united kingdom)\b/i.test(v.name));
-  const pool = gb.length ? gb : en.length ? en : all; if (!pool.length) return; // British voices first, then any English
-  const m = pool.find(v => /male|daniel|arthur|oliver|george|ryan|thomas|david|guy|james|fred|alex/i.test(v.name) && !/female/i.test(v.name)), f = pool.find(v => /female|libby|sonia|serena|kate|martha|hazel|susan|stephanie|samantha|victoria|karen|zira|tessa|moira/i.test(v.name));
-  VOX.a = m || pool[0]; VOX.b = f && f !== VOX.a ? f : (pool.find(v => v !== VOX.a) || pool[0]); } catch (e) {} }
+function pickVoices() { // copied from F1 Bezerk: Barry uses its Rex voice, Jen its Priya voice
+  try {
+    const vs = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); if (!vs.length) return;
+    const gb = vs.filter(v => /en[-_]GB/i.test(v.lang)), pool = [...gb, ...vs.filter(v => !gb.includes(v))];
+    const male = /\bmale\b|daniel|george|ryan|arthur|oliver|thomas|james|guy|brian|alfie|liam/i, fem = /female|libby|sonia|serena|kate|hazel|susan|emma|amy|natasha|karen|moira|tessa|zira|aria|jenny|martha|fiona|samantha/i;
+    VOX.a = pool.find(v => male.test(v.name)) || pool[0];
+    VOX.b = pool.find(v => v !== VOX.a && fem.test(v.name)) || pool.find(v => v !== VOX.a) || VOX.a;
+  } catch (e) {}
+}
 if (window.speechSynthesis) { pickVoices(); try { speechSynthesis.onvoiceschanged = pickVoices; } catch (e) {} } else VOX.ok = false;
 // Claude voices: on claude.ai the page can speak with Claude's own voices (the same way F1 Bezerk's hosts talk), which also works inside the
 // Claude app where the phone's built-in voices don't. Without it, the device's voices are used, and without those, the words stay on screen.
@@ -1101,10 +1106,10 @@ function speak(text, who = "a", pri = 1) {
 function pumpVoice() { if (VOX.busy || !VOX.q.length) return; const l = VOX.q.shift(); let u;
   try { u = new SpeechSynthesisUtterance(l.text); } catch (e) { VOX.ok = false; return; }
   const v = l.who === "a" ? VOX.a : VOX.b; if (v) u.voice = v; u.lang = (v && v.lang) || "en-GB";
-  const same = !VOX.a || VOX.a === VOX.b; u.rate = (l.who === "a" ? 1.18 : 1.08)*(opts.speed > 1 ? 1.25 : 1); u.pitch = l.who === "a" ? (same ? .85 : 1) : (same ? 1.35 : 1.1); u.volume = 1;
+  u.rate = l.who === "a" ? 1.1 : 1.02; u.pitch = l.who === "a" ? .95 : 1.1; // F1 Bezerk's Rex and Priya settings
   VOX.busy = true; const done = () => { if (!VOX.busy) return; VOX.busy = false; clearTimeout(VOX.timer); setTimeout(pumpVoice, 120); };
   u.onend = done; u.onerror = e => { done(); if (e && /not-allowed|synthesis-unavailable|audio-hardware/.test(e.error || "")) voiceProblem(e.error); };
-  VOX.timer = setTimeout(done, 1200 + l.text.length*90); // some phones never send the end event
+  VOX.timer = setTimeout(done, 1800 + l.text.length*85); // some phones never send the end event
   try { speechSynthesis.speak(u); } catch (e) { done(); voiceProblem("speak failed"); } }
 function voiceProblem(why) { if (why !== "not-allowed") VOX.ok = false; if (VOX.warned) return; VOX.warned = true;
   if (why !== "not-allowed") { $("btnVoice").textContent = "Voice n/a"; say("Our voices don't work in this viewer, so you'll read us instead. Open the page in Chrome to hear us.", 5, 3, "b"); } }
