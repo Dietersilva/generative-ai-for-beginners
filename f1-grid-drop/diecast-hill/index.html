@@ -99,6 +99,12 @@
     #intro .big { font-size: 24px; } #intro .sm { font-size: 14px; } #intro .k { font-size: 12px; }
     #replayBadge { top: 64px; font-size: 14px; }
   }
+  /* recording: buttons and menus hide, the race, scoreboard and captions stay */
+  body.rec #bar, body.rec #board, body.rec #results, body.rec #btnMore, body.rec #sndNote { display: none !important; }
+  #recStop { position: fixed; top: 12px; right: 12px; z-index: 30; display: none; background: #c8202a; color: #fff; border: 0; border-radius: 999px; padding: 8px 14px; font-weight: 800; }
+  #recDone { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(460px, 92vw); padding: 14px 16px 16px; display: none; z-index: 31; }
+  #recDone video { width: 100%; max-height: 40vh; margin: 8px 0; background: #000; border-radius: 8px; }
+  #recDone a { display: inline-block; padding: 8px 14px; border-radius: 8px; background: #ffd23f; color: #111; font-weight: 800; text-decoration: none; margin-right: 8px; }
 </style>
 </head>
 <body>
@@ -110,6 +116,8 @@
 <div id="caption" class="fade"><b id="capWho"></b> <span id="capTxt"></span></div>
 <div id="intro" class="panel"><div class="k" id="introKicker"></div><div class="big" id="introBig"></div><div class="sm" id="introSmall"></div></div>
 <div id="replayBadge">REPLAY</div>
+<button id="recStop">● Stop recording</button>
+<div id="recDone" class="panel"><h3>Recording saved</h3><div id="recInfo"></div><video id="recVid" controls playsinline></video><div class="btns"><a id="recSave" class="go" href="#">Save video</a><button id="recClose">Close</button></div></div>
 <div id="sndNote" class="panel">Tap anywhere for sound</div>
 <div id="results" class="panel"><h3 id="resTitle">Heat 1 result</h3><div class="sub" id="resSub"></div><div id="resRows"></div>
   <div class="btns"><button id="resReplay">Watch replay</button><button id="resWatch">Look around</button><button id="resNext" class="go">Next heat</button></div></div>
@@ -121,7 +129,7 @@
   <div class="sep"></div>
   <button class="cam on extra" data-cam="auto">Auto</button><button class="cam extra" data-cam="corner">Corner</button><button class="cam extra" data-cam="chase">Chase</button><button class="cam extra" data-cam="heli">Heli</button><button class="cam extra" data-cam="gate">Gate</button>
   <div class="sep"></div>
-  <button id="btnFast">Fast ×3</button><button id="btnSlow" class="on extra">Photo finish slow-mo</button><button id="btnNight" class="extra">Night</button><button id="btnRain" class="extra">Rain</button><button id="btnSound" class="on extra">Sound on</button><button id="btnVoice" class="on extra">Voice on</button><button id="btnLabels" class="on extra">Name tags</button><button id="btnBoard" class="mob extra">Tournament board</button>
+  <button id="btnFast">Fast ×3</button><button id="btnSlow" class="on extra">Photo finish slow-mo</button><button id="btnNight" class="extra">Night</button><button id="btnRain" class="extra">Rain</button><button id="btnRec" class="extra">Record</button><button id="btnSound" class="on extra">Sound on</button><button id="btnVoice" class="on extra">Voice on</button><button id="btnLabels" class="on extra">Name tags</button><button id="btnBoard" class="mob extra">Tournament board</button>
   <button id="btnMore" class="mob">More</button>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
@@ -1351,15 +1359,58 @@ function update(dtReal) {
     race.cars.forEach(c => { placeCar(c); const sp = c.status === "fly" || c.status === "out" || c.status === "roof" ? 0 : c.v; c.wheelA += sp/.36*dt; c.model.wheels.forEach(w => w.rotation.z = -c.wheelA); });
     if (race.phase === "race") recordFrame(); }
   for (const c of race.cars) { c.estV = dtReal > 0 && c.prevS !== undefined ? Math.abs(c.s - c.prevS)/dtReal : 0; c.prevS = c.s; }
-  updateSound(dtReal); if ((SND.noteT = (SND.noteT || 0) - dtReal) <= 0) { SND.noteT = .5; soundState(); } updateIntro(dtReal); updateCamera(dtReal); updateSun(); updateLamps(); FX.update(dtReal);
+  updateSound(dtReal); if ((SND.noteT = (SND.noteT || 0) - dtReal) <= 0) { SND.noteT = .5; soundState(); } updateIntro(dtReal); updateCamera(dtReal); updateSun(); updateLamps(); FX.update(dtReal); REC.tick(dtReal);
   uiT -= dtReal; if (uiT <= 0 && race.phase === "race") { uiT = .2; updateLineup(); }
   $("timer").textContent = race.phase === "lineup" ? "0.00" : race.phase === "replay" ? fmt(Math.max(0, REP.t)) : race.phase === "done" && race.results[0] && race.results[0].t ? fmt(race.results[0].t) : fmt(Math.max(0, race.t));
 }
-function frame(now) { requestAnimationFrame(frame); const dt = lastT ? clamp((now - lastT)/1000, 0, .05) : 1/60; lastT = now; update(dt); renderer.render(scene, camera); }
+/* ---------- recording for YouTube: the race picture with the scoreboard, timer and captions drawn on, plus the game sound, saved as a
+   video file with the browser's own recorder. While it records, the game drops the gate and moves to the next heat by itself. ---------- */
+const REC = (() => {
+  const R = { on: false, cv: null, x: null, mr: null, chunks: [], mime: "", ext: "", dest: null, t0: 0, phaseT: 0, lastPhase: "" };
+  const pickMime = () => { if (!window.MediaRecorder) return null; for (const [m, e] of [["video/mp4;codecs=avc1,mp4a.40.2", "mp4"], ["video/mp4", "mp4"], ["video/webm;codecs=vp9,opus", "webm"], ["video/webm;codecs=vp8,opus", "webm"], ["video/webm", "webm"]]) { try { if (MediaRecorder.isTypeSupported(m)) return [m, e]; } catch (err) {} } return null; };
+  R.supported = () => !!(pickMime() && HTMLCanvasElement.prototype.captureStream);
+  function text(id) { const e = document.getElementById(id); return e ? e.textContent : ""; }
+  R.draw = () => { // called right after each frame is drawn
+    const c = R.cv, x = R.x, W = c.width, H = c.height, k = Math.max(W, H)/1280; if (!x) return;
+    try { x.drawImage(renderer.domElement, 0, 0, W, H); } catch (e) {}
+    x.save(); x.textBaseline = "middle"; x.font = `800 ${Math.round(26*k)}px sans-serif`;
+    const box = (bx, by, bw, bh) => { x.fillStyle = "rgba(10,12,18,.78)"; x.fillRect(bx, by, bw, bh); };
+    // heat name and timer
+    const lab = race.label || text("heatInfo"), tm = text("timer"); box(12*k, 12*k, 300*k, 44*k); x.fillStyle = "#ffd23f"; x.fillText("BEZERK DOWNHILL", 24*k, 26*k); x.fillStyle = "#e8ecf6"; x.font = `600 ${Math.round(16*k)}px sans-serif`; x.fillText(lab, 24*k, 46*k);
+    if (tm) { x.font = `800 ${Math.round(30*k)}px monospace`; const tw = x.measureText(tm).width + 28*k; box(W - tw - 12*k, 12*k, tw, 44*k); x.fillStyle = "#fff"; x.fillText(tm, W - tw, 35*k); }
+    // the running order
+    const ord = carsInOrder(); x.font = `700 ${Math.round(18*k)}px sans-serif`; box(12*k, 64*k, 210*k, (12 + ord.length*26)*k);
+    ord.forEach((cr, i) => { const y = (82 + i*26)*k, out = OUT_ST.has(cr.status) || cr.status === "roof"; x.fillStyle = cr.d.colour; x.fillRect(22*k, y - 9*k, 6*k, 18*k); x.fillStyle = out ? "#8a90a0" : "#e8ecf6";
+      x.fillText(`${i + 1}  ${cr.d.code}`, 36*k, y); if (cr.finT) { x.fillStyle = i === 0 ? "#ffd23f" : "#c9d0de"; x.fillText(fmt(cr.finT), 132*k, y); } else if (out) x.fillText("OUT", 132*k, y); });
+    // the commentary caption
+    const cap = document.getElementById("caption"), who = text("capWho"), said = text("capTxt");
+    if (said && cap && !cap.classList.contains("fade")) { x.font = `800 ${Math.round(24*k)}px sans-serif`; const s = `${who ? who + ": " : ""}${said}`, tw = Math.min(W - 40*k, x.measureText(s).width + 40*k); box((W - tw)/2, H - 120*k, tw, 52*k); x.fillStyle = "#ffd23f"; x.fillRect((W - tw)/2, H - 120*k, 6*k, 52*k); x.fillStyle = "#fff"; x.fillText(s, (W - tw)/2 + 20*k, H - 94*k, tw - 30*k); }
+    if (race.phase === "done" && race.results[0]) { const w = race.cars.find(cr => cr.d.code === race.results[0].code); if (w) { x.font = `800 ${Math.round(34*k)}px sans-serif`; const s = `${w.d.name} wins!`, tw = x.measureText(s).width + 48*k; box((W - tw)/2, H*.32, tw, 64*k); x.fillStyle = "#ffd23f"; x.fillText(s, (W - tw)/2 + 24*k, H*.32 + 32*k); } }
+    x.restore(); };
+  R.tick = dt => { if (!R.on) return; // while recording: drop the gate after the intro, then go on to the next heat
+    if (race.phase !== R.lastPhase) { R.lastPhase = race.phase; R.phaseT = 0; } R.phaseT += dt;
+    if (race.phase === "lineup" && !INTRO.on && R.phaseT > 2.5) $("btnStart").onclick();
+    else if (race.phase === "done" && R.phaseT > 7) { if (TOUR.stage === "done") R.stop(); else nextHeat(); } };
+  R.start = () => { const m = pickMime(); if (!m || !HTMLCanvasElement.prototype.captureStream) { say("This browser can't record video. Try Chrome on a computer or phone.", 4, 3, "b"); return; }
+    const src = renderer.domElement, sc = Math.min(1, 1280/Math.max(src.width, src.height)); R.cv = document.createElement("canvas"); R.cv.width = Math.round(src.width*sc/2)*2; R.cv.height = Math.round(src.height*sc/2)*2; R.x = R.cv.getContext("2d");
+    const stream = R.cv.captureStream(30); try { SND.init(); if (SND.ctx && SND.out) { R.dest = SND.ctx.createMediaStreamDestination(); SND.out.connect(R.dest); R.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t)); } } catch (e) {}
+    [R.mime, R.ext] = m; R.chunks = []; R.mr = new MediaRecorder(stream, { mimeType: R.mime, videoBitsPerSecond: 6e6 }); R.mr.ondataavailable = e => { if (e.data && e.data.size) R.chunks.push(e.data); }; R.mr.onstop = save; R.mr.start(1000);
+    R.on = true; R.t0 = performance.now(); R.lastPhase = ""; if (!SND.tapped) tapStart(); document.body.classList.add("rec"); $("btnRec").textContent = "Stop recording"; $("recStop").style.display = "block"; showMenu(false); hideResults(); };
+  R.stop = () => { if (!R.on) return; R.on = false; try { R.mr.stop(); } catch (e) {} document.body.classList.remove("rec"); $("btnRec").textContent = "Record"; $("recStop").style.display = "none"; };
+  function save() { try { if (R.dest && SND.out) SND.out.disconnect(R.dest); } catch (e) {} R.dest = null;
+    const blob = new Blob(R.chunks, { type: R.mime.split(";")[0] }), url = URL.createObjectURL(blob), d = new Date(), p2 = n => String(n).padStart(2, "0");
+    const name = `bezerk-downhill-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.${R.ext}`, secs = Math.round((performance.now() - R.t0)/1000);
+    const a = $("recSave"); a.href = url; a.download = name; $("recInfo").textContent = `${R.ext.toUpperCase()} video, ${Math.floor(secs/60)}:${p2(secs % 60)} long, ${(blob.size/1e6).toFixed(1)} MB`; $("recVid").src = url; $("recDone").style.display = "block";
+    try { a.click(); } catch (e) {} R.last = { blob, name, size: blob.size, mime: R.mime }; }
+  return R;
+})();
+$("btnRec").onclick = () => REC.on ? REC.stop() : REC.start();
+$("recStop").onclick = () => REC.stop(); $("recClose").onclick = () => { $("recDone").style.display = "none"; };
+function frame(now) { requestAnimationFrame(frame); const dt = lastT ? clamp((now - lastT)/1000, 0, .05) : 1/60; lastT = now; update(dt); renderer.render(scene, camera); if (REC.on) REC.draw(); }
 if ((() => { try { return localStorage.getItem(NIGHT_KEY) === "1"; } catch (e) { return false; } })()) applyNight(true);
 if ((() => { try { return localStorage.getItem(RAIN_KEY) === "1"; } catch (e) { return false; } })()) applyRain(true); else FX.sky(!!opts.night, false);
 newTournament(); updateCamera(1); requestAnimationFrame(frame);
-window.__dh = { FX, applyRain, camera, roadPoint, scene, hemi, sun, renderer, LOOK, PAINT, get FINISH_WIDE() { return FINISH_WIDE; }, unlockAudio: e => { SND.init(); tapStart(e); }, SND, F1, REP, INTRO, startReplay, stopReplay, applyNight, TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
+window.__dh = { REC, FX, applyRain, camera, roadPoint, scene, hemi, sun, renderer, LOOK, PAINT, get FINISH_WIDE() { return FINISH_WIDE; }, unlockAudio: e => { SND.init(); tapStart(e); }, SND, F1, REP, INTRO, startReplay, stopReplay, applyNight, TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
 </script>
 </body>
 </html>
