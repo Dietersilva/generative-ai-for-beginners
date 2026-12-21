@@ -105,6 +105,12 @@
   #recDone { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(460px, 92vw); padding: 14px 16px 16px; display: none; z-index: 31; }
   #recDone video { width: 100%; max-height: 40vh; margin: 8px 0; background: #000; border-radius: 8px; }
   #recDone #recSave { background: #ffd23f; color: #111; font-weight: 800; margin-right: 8px; }
+  #pickBox { left: 50%; transform: translateX(-50%); bottom: 84px; padding: 8px 12px; display: none; text-align: center; z-index: 6; }
+  #pickBox .pt { font-weight: 800; margin-bottom: 6px; } #pickNote { font-size: 13px; opacity: .85; margin-top: 6px; }
+  #pickRow .pk { margin: 0 4px; border: 3px solid #888; border-radius: 8px; padding: 6px 10px; font-weight: 800; }
+  #pickRow .pk.on { background: #ffd23f; color: #111; }
+  .srow { display: grid; grid-template-columns: 1.6fr repeat(5, 1fr); gap: 2px; font-size: 12px; } .srow.sh { opacity: .7; font-weight: 700; }
+  @media (max-width: 820px) { #pickBox { bottom: calc(76px + env(safe-area-inset-bottom)); max-width: 94vw; } #pickRow .pk { padding: 6px 8px; margin: 0 2px; } }
 </style>
 </head>
 <body>
@@ -112,12 +118,13 @@
 <div id="top" class="panel"><h1>BEZERK <span>DOWNHILL</span></h1><div id="heatInfo">Qualifying</div><div id="kingInfo"></div></div>
 <div id="timer" class="panel">0.00</div>
 <div id="lineup" class="panel"><h2 id="lineupTitle">Heat 1 lineup</h2><div id="lineupRows"></div></div>
-<div id="board" class="panel"><h2>Tournament</h2><div id="kingLine" class="kingline"></div><div id="boardRows"></div><h2 style="margin-top:14px">Best ever</h2><div id="bestRows"></div><div class="note" id="boardNote"></div></div>
+<div id="board" class="panel"><h2>Tournament</h2><div id="kingLine" class="kingline"></div><div id="boardRows"></div><h2 style="margin-top:14px">Season</h2><div id="seasonRows"></div><div class="note" id="seasonNote"></div><button id="seasonReset" style="margin-top:6px">New season</button><h2 style="margin-top:14px">Best ever</h2><div id="bestRows"></div><div class="note" id="boardNote"></div></div>
 <div id="caption" class="fade"><b id="capWho"></b> <span id="capTxt"></span></div>
 <div id="intro" class="panel"><div class="k" id="introKicker"></div><div class="big" id="introBig"></div><div class="sm" id="introSmall"></div></div>
 <div id="replayBadge">REPLAY</div>
 <button id="recStop">● Stop recording</button>
 <div id="recDone" class="panel"><h3>Recording saved</h3><div id="recInfo"></div><video id="recVid" controls playsinline></video><div class="btns"><button id="recSave" class="go">Save video</button><button id="recClose">Close</button></div></div>
+<div id="pickBox" class="panel"><div class="pt">Who wins this heat?</div><div id="pickRow"></div><div id="pickNote"></div></div>
 <div id="sndNote" class="panel">Tap anywhere for sound</div>
 <div id="results" class="panel"><h3 id="resTitle">Heat 1 result</h3><div class="sub" id="resSub"></div><div id="resRows"></div>
   <div class="btns"><button id="resReplay">Watch replay</button><button id="resWatch">Look around</button><button id="resNext" class="go">Next heat</button></div></div>
@@ -1055,7 +1062,7 @@ function updateRace(dt) {
 function finishHeat() {
   race.phase = "done"; race.ts = 1;
   const order = carsInOrder(), rows = order.map((c, i) => ({ code: c.d.code, name: c.d.name, team: c.d.team, colour: c.d.colour, m: c.m, t: c.finT || 0, out: c.finT ? "" : (c.out || "did not finish"), heat: race.heat + 1, pos: c.finT ? i + 1 : 0 }));
-  race.results = rows; saveBest(rows); const note = afterHeat(rows); race.note = note; updateKingInfo(); updateBoard(); showResults(rows, note); updateLineup();
+  race.results = rows; saveBest(rows); const st0 = TOUR.stage, king0 = TOUR.king && TOUR.king.code; const note = afterHeat(rows) + PICK.check(rows); SEASON.add(rows, st0, king0); race.note = note; updateKingInfo(); updateBoard(); showResults(rows, note); updateLineup();
 }
 
 /* ---------- best times kept on this device ---------- */
@@ -1317,7 +1324,7 @@ function updateLineup() {
   $("lineupRows").innerHTML = ord.map((c, i) => { const right = c.finT ? fmt(c.finT) : OUT_ST.has(c.status) || c.status === "roof" ? "OUT" : c.status === "flip" ? "FLIP!" : i === 0 || lead.finT ? "" : "+" + ((lead.s - c.s)/Math.max(c.v, 6)).toFixed(1);
     return rowHTML(i + 1, c.d, right, (c.finT && i === 0 ? "win " : "") + (OUT_ST.has(c.status) || c.status === "roof" ? "dnf" : "")); }).join("");
 }
-function updateBoard() {
+function updateBoard() { try { SEASON.render(); } catch (e) {}
   const k = TOUR.king, st = TOUR.stage, order = ["qual", "qf", "final", "king"], at = order.indexOf(st === "done" ? "king" : st);
   $("kingLine").innerHTML = k ? `♛ King ${DBY[k.code].name}<small>Since ${k.since}. ${k.defences || 0} defence${k.defences === 1 ? "" : "s"}. Sits out and waits for the winner.</small>` : `No King yet<small>The winner of this tournament is crowned.</small>`;
   const head = (key, extra = "") => `<div class="stage ${key === st ? "cur" : ""}"><span>${STAGE_NAME[key]}</span><span>${extra}</span></div>`, line = (a, b) => `<div class="line"><span class="who">${a}</span><span class="dim">${b}</span></div>`;
@@ -1376,7 +1383,7 @@ function update(dtReal) {
     race.cars.forEach(c => { placeCar(c); const sp = c.status === "fly" || c.status === "out" || c.status === "roof" ? 0 : c.v; c.wheelA += sp/.36*dt; c.model.wheels.forEach(w => w.rotation.z = -c.wheelA); });
     if (race.phase === "race") recordFrame(); }
   for (const c of race.cars) { c.estV = dtReal > 0 && c.prevS !== undefined ? Math.abs(c.s - c.prevS)/dtReal : 0; c.prevS = c.s; }
-  updateSound(dtReal); if ((SND.noteT = (SND.noteT || 0) - dtReal) <= 0) { SND.noteT = .5; soundState(); } updateIntro(dtReal); updateCamera(dtReal); updateSun(); updateLamps(); FX.update(dtReal); REC.tick(dtReal);
+  updateSound(dtReal); if ((SND.noteT = (SND.noteT || 0) - dtReal) <= 0) { SND.noteT = .5; soundState(); } updateIntro(dtReal); updateCamera(dtReal); updateSun(); updateLamps(); FX.update(dtReal); REC.tick(dtReal); PICK.tick();
   uiT -= dtReal; if (uiT <= 0 && race.phase === "race") { uiT = .2; updateLineup(); }
   $("timer").textContent = race.phase === "lineup" ? "0.00" : race.phase === "replay" ? fmt(Math.max(0, REP.t)) : race.phase === "done" && race.results[0] && race.results[0].t ? fmt(race.results[0].t) : fmt(Math.max(0, race.t));
 }
@@ -1428,11 +1435,37 @@ const REC = (() => {
 })();
 $("btnRec").onclick = () => REC.on ? REC.stop() : REC.start();
 $("recStop").onclick = () => REC.stop(); $("recSave").onclick = () => REC.save(); $("recClose").onclick = () => { $("recDone").style.display = "none"; };
+/* ---------- pick your winner: before each heat, back a driver; the game keeps score of your calls ---------- */
+const PICK = { code: null, cars: null, key: "bezerkDownhill.picks" };
+PICK.score = () => loadJSON(PICK.key, { right: 0, total: 0 });
+PICK.tick = () => { const box = $("pickBox"), show = race.phase === "lineup" && !REC.on && race.cars.length > 1;
+  if (!show) { box.style.display = "none"; return; } box.style.display = "block"; if (PICK.cars === race.cars) return; PICK.cars = race.cars; PICK.code = null;
+  const row = $("pickRow"); row.textContent = ""; for (const c of race.cars) { const b = document.createElement("button"); b.className = "pk"; b.style.borderColor = c.d.colour; b.textContent = c.d.code; b.title = c.d.name;
+    b.onclick = () => { PICK.code = c.d.code; for (const x of row.children) x.classList.toggle("on", x === b); $("pickNote").textContent = `You're backing ${c.d.name}.`; }; row.appendChild(b); }
+  const s = PICK.score(); $("pickNote").textContent = s.total ? `Your calls so far: ${s.right} right out of ${s.total}.` : "Tap a driver to back them, or just drop the gate."; };
+PICK.check = rows => { if (!PICK.code) return ""; const s = PICK.score(), w = rows[0], right = w && w.pos === 1 && w.code === PICK.code; s.total++; if (right) s.right++; saveJSON(PICK.key, s);
+  const who = DBY[PICK.code].name; PICK.code = null; return right ? ` You backed ${who}: right! (${s.right} of ${s.total})` : ` You backed ${who}: not this time. (${s.right} of ${s.total})`; };
+
+/* ---------- season: points, wins, crashes, titles and King reigns kept across tournaments on this device ---------- */
+const SEASON = { key: "bezerkDownhill.season", pts: [10, 6, 3, 1] };
+SEASON.load = () => loadJSON(SEASON.key, { d: {}, heats: 0 });
+SEASON.add = (rows, st0, king0) => { const S = SEASON.load(), one = c => S.d[c] || (S.d[c] = { pts: 0, wins: 0, starts: 0, crashes: 0, titles: 0, reigns: 0 }); S.heats++;
+  for (const r of rows) { const e = one(r.code); e.starts++; if (r.pos >= 1) e.pts += SEASON.pts[r.pos - 1] || 0; if (r.pos === 1) e.wins++; if (!r.t) e.crashes++; }
+  if (st0 === "final" && rows[0] && rows[0].pos === 1) one(rows[0].code).titles++;
+  const k = TOUR.king && TOUR.king.code; if (k && k !== king0) one(k).reigns++;
+  saveJSON(SEASON.key, S); };
+SEASON.render = () => { const S = SEASON.load(), list = Object.entries(S.d).sort((a, b) => b[1].pts - a[1].pts || b[1].wins - a[1].wins).slice(0, 12), el = $("seasonRows"); if (!el) return;
+  el.textContent = ""; if (!list.length) { el.textContent = "No races yet."; return; }
+  const head = document.createElement("div"); head.className = "line srow sh"; for (const t of ["", "Pts", "Win", "Crash", "Title", "♛"]) { const sp = document.createElement("span"); sp.textContent = t; head.appendChild(sp); } el.appendChild(head);
+  list.forEach(([code, e], i) => { const ln = document.createElement("div"); ln.className = "line srow"; for (const t of [`${i + 1}. ${code}`, e.pts, e.wins, e.crashes, e.titles, e.reigns]) { const sp = document.createElement("span"); sp.textContent = String(t); ln.appendChild(sp); } el.appendChild(ln); });
+  $("seasonNote").textContent = `${S.heats} heats so far. Points per heat: 10, 6, 3, 1.`; };
+SEASON.render();
+$("seasonReset").onclick = () => { const b = $("seasonReset"); if (b.dataset.sure) { saveJSON(SEASON.key, { d: {}, heats: 0 }); SEASON.render(); b.textContent = "New season"; delete b.dataset.sure; } else { b.dataset.sure = "1"; b.textContent = "Tap again to clear"; setTimeout(() => { delete b.dataset.sure; b.textContent = "New season"; }, 3000); } };
 function frame(now) { requestAnimationFrame(frame); const dt = lastT ? clamp((now - lastT)/1000, 0, .05) : 1/60; lastT = now; update(dt); renderer.render(scene, camera); if (REC.on) REC.draw(); }
 if ((() => { try { return localStorage.getItem(NIGHT_KEY) === "1"; } catch (e) { return false; } })()) applyNight(true);
 if ((() => { try { return localStorage.getItem(RAIN_KEY) === "1"; } catch (e) { return false; } })()) applyRain(true); else FX.sky(!!opts.night, false);
 newTournament(); updateCamera(1); requestAnimationFrame(frame);
-window.__dh = { REC, FX, applyRain, camera, roadPoint, scene, hemi, sun, renderer, LOOK, PAINT, get FINISH_WIDE() { return FINISH_WIDE; }, unlockAudio: e => { SND.init(); tapStart(e); }, SND, F1, REP, INTRO, startReplay, stopReplay, applyNight, TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
+window.__dh = { PICK, SEASON, REC, FX, applyRain, camera, roadPoint, scene, hemi, sun, renderer, LOOK, PAINT, get FINISH_WIDE() { return FINISH_WIDE; }, unlockAudio: e => { SND.init(); tapStart(e); }, SND, F1, REP, INTRO, startReplay, stopReplay, applyNight, TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
 </script>
 </body>
 </html>
