@@ -45,7 +45,7 @@
   #board .note { color: var(--dim); font-size: 14px; margin: 8px 6px 2px; line-height: 1.25; }
   #caption { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); padding: 8px 22px; font-size: 30px; font-weight: 800; letter-spacing: .5px; text-align: center;
     background: rgba(10,12,18,.78); border-left: 6px solid var(--gold); border-radius: 6px; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 70vw; }
-  #caption.on { opacity: 1; }
+  #caption.on, #caption:not(.fade) { opacity: 1; }
   #intro { left: 50%; bottom: 84px; transform: translateX(-50%); min-width: min(420px, 90vw); padding: 10px 18px 12px; display: none; border-left: 6px solid var(--gold); }
   #intro .k { color: var(--gold); font-size: 15px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; }
   #intro .big { font-size: 34px; font-weight: 800; line-height: 1.05; margin: 2px 0; }
@@ -107,7 +107,7 @@
 <div id="timer" class="panel">0.00</div>
 <div id="lineup" class="panel"><h2 id="lineupTitle">Heat 1 lineup</h2><div id="lineupRows"></div></div>
 <div id="board" class="panel"><h2>Tournament</h2><div id="kingLine" class="kingline"></div><div id="boardRows"></div><h2 style="margin-top:14px">Best ever</h2><div id="bestRows"></div><div class="note" id="boardNote"></div></div>
-<div id="caption"></div>
+<div id="caption" class="fade"><b id="capWho"></b> <span id="capTxt"></span></div>
 <div id="intro" class="panel"><div class="k" id="introKicker"></div><div class="big" id="introBig"></div><div class="sm" id="introSmall"></div></div>
 <div id="replayBadge">REPLAY</div>
 <div id="sndNote" class="panel">Tap anywhere for sound</div>
@@ -749,7 +749,7 @@ function startHeatSetup(i) {
   setGate(0); makeCars(TOUR.heats[i]); hideResults(); updateLineup(); updateBoard(); camState.cut = true; camState.mode = "gate";
   $("btnStart").disabled = false; $("btnStart").textContent = "Drop the gate"; $("heatInfo").textContent = heatLabel(i);
   const codes = TOUR.heats[i].map(d => d.code);
-  race.rec = []; race.evlog = []; race.slowAt = -1; race.lastRec = -1; race.called = {}; VOX.q.length = 0; startIntro();
+  race.rec = []; race.evlog = []; race.slowAt = -1; race.lastRec = -1; race.called = {}; F1.COMM.q.length = 0; startIntro();
 }
 /* ---------- announcer intros: a title card, then each car at the gate with its name, team, weight and form ---------- */
 const INTRO = { on: false, t: 0, per: 2.1, shown: -2 };
@@ -1060,113 +1060,111 @@ function updateLamps() { const L = scen.userData.lamps; if (!L || !L.length) ret
 /* ---------- shadows follow the action ---------- */
 function updateSun() { const c = camState.look; sun.position.set(c.x - 120, c.y + 190, c.z + 80); sun.target.position.copy(c); const sc = sun.shadow.camera; const r = 120; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 10; sc.far = 600; sc.updateProjectionMatrix(); }
 
-/* ---------- captions and the voice ---------- */
-let capT = 0, capPri = 0;
-function captionBusy() { return capT > 0; }
-/* ---------- the commentary box: two commentators, Barry calls the race and Jen adds colour. Captions always show; the voices use the
-   phone's or computer's own speech, so nothing is paid for. Lines queue up instead of cutting each other off. ---------- */
-const CREW = { a: "Barry", b: "Jen" }, VOX = { q: [], busy: false, a: null, b: null, ok: true, last: -9, warned: false, timer: 0 };
-function pickVoices() { // copied from F1 Bezerk: Barry uses its Rex voice, Jen its Priya voice
+/* ---------- sound and commentary: F1 Bezerk's own code, copied byte for byte from F1 Bezerk v2.0 (between the BEGIN and END lines).
+   Downhill doesn't change any of it; it only hands it Downhill's events. The few names that code expects (opts.comm, RP, cars,
+   focusCar, WEATHER ...) are given small stand-ins here. ---------- */
+const DH_OPTS = opts;
+const F1 = (() => {
+  const $ = s => document.querySelector(s); // F1 Bezerk's own $
+  const opts = { get comm() { return DH_OPTS.voice; }, rain: false, tod: "day" };
+  const RP = { get active() { return race.phase === "replay"; } }, WEATHER = { wet: false };
+  const cars = { get length() { return race.cars.length; } };
+  const focusCar = () => { let best = null; for (const c of race.cars) if (!best || c.s > best.s) best = c; return best ? { spd: best.estV || 0 } : null; };
+  const onMainScreen = () => true, showPop = () => {};
+/* ===== BEGIN F1 Bezerk code ===== */
+/* ---------- commentary: two fictional hosts, read by your device's voices, with captions ---------- */
+const HOSTS = { rex: { tag: "REX", col: "#ff2f45", rate: 1.1, pitch: .95, voice: null }, pri: { tag: "PRIYA", col: "#3fd8ff", rate: 1.02, pitch: 1.1, voice: null } };
+const COMM = { q: [], busy: false, last: {}, timer: 0, hideT: 0 };
+function pickVoices() {
   try {
     const vs = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); if (!vs.length) return;
     const gb = vs.filter(v => /en[-_]GB/i.test(v.lang)), pool = [...gb, ...vs.filter(v => !gb.includes(v))];
     const male = /\bmale\b|daniel|george|ryan|arthur|oliver|thomas|james|guy|brian|alfie|liam/i, fem = /female|libby|sonia|serena|kate|hazel|susan|emma|amy|natasha|karen|moira|tessa|zira|aria|jenny|martha|fiona|samantha/i;
-    VOX.a = pool.find(v => male.test(v.name)) || pool[0];
-    VOX.b = pool.find(v => v !== VOX.a && fem.test(v.name)) || pool.find(v => v !== VOX.a) || VOX.a;
+    HOSTS.rex.voice = pool.find(v => male.test(v.name)) || pool[0];
+    HOSTS.pri.voice = pool.find(v => v !== HOSTS.rex.voice && fem.test(v.name)) || pool.find(v => v !== HOSTS.rex.voice) || HOSTS.rex.voice;
   } catch (e) {}
 }
-if (window.speechSynthesis) { pickVoices(); try { speechSynthesis.onvoiceschanged = pickVoices; } catch (e) {} } else VOX.ok = false;
-// (Not used for the commentary any more: like F1 Bezerk, Barry and Jen use only the device's voices, so they never switch voice mid-heat.)
-// Claude voices: on claude.ai the page can speak with Claude's own voices (the same way F1 Bezerk's hosts talk), which also works inside the
-// Claude app where the phone's built-in voices don't. Without it, the device's voices are used, and without those, the words stay on screen.
-const CLV = { tts: null, off: false, wait: new Set(), n: 0 }; // wait: lines handed over that haven't started yet
-(async () => { for (let i = 0; i < 30 && !(window.claude && window.claude.use); i++) await new Promise(r => setTimeout(r, 100));
-  if (!window.claude || !window.claude.use) return;
-  try { const t = await Promise.race([Promise.resolve(window.claude.use("tts")).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))]); if (!t) return;
-    CLV.tts = t; VOX.ok = true; if (VOX.warned) { VOX.warned = false; $("btnVoice").textContent = opts.voice ? "Voice on" : "Voice off"; }
-    try { t.onState(e => { if (e.state === "speaking") CLV.started = true; if (e.state === "idle") CLV.wait.clear(); if (e.state === "idle" && e.reason === "not_granted") CLV.off = true; }); } catch (e) {}
-    try { t.onLine(e => { CLV.started = true; if (e && e.id) CLV.wait.delete(e.id); }); } catch (e) {}
-  } catch (e) {} })();
-function deviceVoices() { try { return !!(window.speechSynthesis && window.SpeechSynthesisUtterance && VOX.ok && speechSynthesis.getVoices().length); } catch (e) { return false; } }
-function claudeOff() { CLV.off = true; CLV.wait.clear(); if (!deviceVoices()) voiceProblem("no voices"); }
-function claudeSay(text, who, pri) { if (!CLV.started && !CLV.probe) CLV.probe = setTimeout(() => { CLV.probe = 0; if (!CLV.started) claudeOff(); }, 6000); /* nothing heard: fall back */ const t = CLV.tts, id = "l" + (++CLV.n), line = [{ text, id, voice: who === "a" ? "rounded" : "airy", rate: who === "a" ? 1.15 : 1.05, language: "en" }];
-  if (pri < 3 && CLV.wait.size >= 2) return true; // too much to say; skip the small stuff
-  if (pri >= 3) CLV.wait.clear(); CLV.wait.add(id);
-  const p = pri >= 3 ? t.speak(line) : t.add(line);
-  Promise.resolve(p).then(() => { CLV.started = true; }, e => { if (e && e.code === "not_granted" || !CLV.started && !(e && /busy|rate_limited/.test(e.code || ""))) claudeOff(); }).finally(() => CLV.wait.delete(id)); return true; }
-function say(text, dur = 2.4, pri = 1, who = "a") { if (!text) { $("caption").classList.remove("on"); capT = 0; return; }
-  if (capT > 0 && pri < capPri) { if (pri >= 1) speak(text, who, pri); return; }
-  $("caption").textContent = `${CREW[who]}: ${text}`; $("caption").classList.add("on"); capT = dur; capPri = pri; speak(text, who, pri); }
-function speak(text, who = "a", pri = 1) {
-  if (!opts.voice || race.phase === "replay") return;
-  const said = text.replace(/♛/g, "").replace(/\b[A-Z]{3}\b/g, m => DBY[m] ? DBY[m].name.split(" ").slice(-1)[0] : m);
-  if (!VOX.ok || !window.SpeechSynthesisUtterance) return;
-  VOX.q.push({ text: said, who, pri, t: performance.now() }); // queued like F1 Bezerk: a line is never cut off, the big ones go first
-  if (VOX.q.length > 6) { VOX.q.sort((a, b) => b.pri - a.pri || a.t - b.t); VOX.q.length = 6; VOX.q.sort((a, b) => a.t - b.t); }
-  pumpVoice(); }
-function pumpVoice() { if (VOX.busy || !VOX.q.length) return;
-  const now = performance.now(); VOX.q = VOX.q.filter(x => now - x.t < (x.pri >= 3 ? 6000 : 3500)); if (!VOX.q.length) return; // drop lines that are no longer about what's on screen
-  let i = VOX.q.findIndex(x => x.pri >= 3); if (i < 0) i = 0; const l = VOX.q.splice(i, 1)[0]; let u;
-  try { u = new SpeechSynthesisUtterance(l.text); } catch (e) { VOX.ok = false; return; }
-  const v = l.who === "a" ? VOX.a : VOX.b; if (v) u.voice = v; u.lang = (v && v.lang) || "en-GB";
-  u.rate = l.who === "a" ? 1.1 : 1.02; u.pitch = l.who === "a" ? .95 : 1.1; // F1 Bezerk's Rex and Priya settings
-  VOX.busy = true; const done = () => { if (!VOX.busy) return; VOX.busy = false; clearTimeout(VOX.timer); setTimeout(pumpVoice, 120); };
-  u.onend = done; u.onerror = e => { done(); if (e && /not-allowed|synthesis-unavailable|audio-hardware/.test(e.error || "")) voiceProblem(e.error); };
-  VOX.timer = setTimeout(done, 1800 + l.text.length*85); // some phones never send the end event
-  try { speechSynthesis.speak(u); } catch (e) { done(); voiceProblem("speak failed"); } }
-function voiceProblem(why) { if (why !== "not-allowed") VOX.ok = false; if (VOX.warned) return; VOX.warned = true;
-  if (why !== "not-allowed") { $("btnVoice").textContent = "Voice n/a"; say("Our voices don't work in this viewer, so you'll read us instead. Open the page in Chrome to hear us.", 5, 3, "b"); } }
+if ("speechSynthesis" in window) { pickVoices(); try { speechSynthesis.onvoiceschanged = pickVoices; } catch (e) {} }
+function commStop() { COMM.q.length = 0; COMM.busy = false; clearTimeout(COMM.timer); try { if ("speechSynthesis" in window) speechSynthesis.cancel(); } catch (e) {} const cap = $("#caption"); if (cap) cap.classList.add("fade"); }
+function say(host, text, prio = 1) {
+  if (!opts.comm) return;
+  const now = performance.now(), cx = COMM.ctx && now - COMM.ctx.t < 60 ? COMM.ctx : null; // the car this line is about, from the event that triggered it
+  if (RP.active && !COMM.inReplay && prio < 3) return; // the hosts talk about the replay while it plays
+  COMM.q.push({ host, text, prio, t: now, car: cx && cx.car, pop: cx && cx.pop, rp: !!COMM.inReplay });
+  if (COMM.q.length > 6) { COMM.q.sort((a, b) => b.prio - a.prio || a.t - b.t); COMM.q.length = 6; COMM.q.sort((a, b) => a.t - b.t); }
+  pump();
+}
+function pump() {
+  if (COMM.busy || !COMM.q.length) return;
+  const now = performance.now(); COMM.q = COMM.q.filter(x => now - x.t < (x.prio >= 3 ? 6000 : 3500)); if (!COMM.q.length) return; // drop lines that are no longer about what's on screen
+  let i = RP.active ? COMM.q.findIndex(x => x.rp) : -1; if (i < 0) i = COMM.q.findIndex(x => x.prio >= 3); if (i < 0) i = 0;
+  const x = COMM.q.splice(i, 1)[0], h = HOSTS[x.host]; COMM.busy = true;
+  if (x.car && x.pop && !x.car.hidden && !onMainScreen(x.car)) showPop(x.car, x.pop, 1, 3600); // talking about a car you can't see? show it
+  const cap = $("#caption"); cap.style.setProperty("--hc", h.col); $("#capWho").textContent = h.tag; $("#capTxt").textContent = x.text; cap.classList.remove("fade"); clearTimeout(COMM.hideT);
+  const done = () => { if (!COMM.busy) return; COMM.busy = false; clearTimeout(COMM.timer); COMM.hideT = setTimeout(() => cap.classList.add("fade"), 1400); setTimeout(pump, 150); };
+  let spoke = false;
+  if ("speechSynthesis" in window) { try {
+    const u = new SpeechSynthesisUtterance(x.text); if (h.voice) { u.voice = h.voice; u.lang = h.voice.lang; } else u.lang = "en-GB";
+    u.rate = h.rate; u.pitch = h.pitch; u.onend = done; u.onerror = done; speechSynthesis.speak(u); spoke = true;
+    COMM.timer = setTimeout(done, 1800 + x.text.length*85); } catch (e) {} }
+  if (!spoke) COMM.timer = setTimeout(done, 1000 + x.text.length*55);
+}
+/* ---------- v2.0 SOUND: every effect is generated in the browser (no audio files) ---------- */
+const SND = { on: (() => { try { return localStorage.getItem("f1bezerk.sound") !== "off"; } catch (e) { return true; } })(), ctx: null };
+SND.init = () => { if (SND.ctx || !SND.on) { if (SND.ctx && SND.ctx.state === "suspended") SND.ctx.resume().catch(() => {}); return; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  try { const a = SND.ctx = new AC(), out = SND.out = a.createGain(); out.gain.value = .55; out.connect(a.destination);
+    const n = a.sampleRate*2, buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0); let b = 0; for (let i = 0; i < n; i++) { b = .97*b + .03*(Math.random()*2 - 1); d[i] = b*3 + (Math.random()*2 - 1)*.15; } SND.noise = buf;
+    const loop = (freq, q, type = "bandpass") => { const s = a.createBufferSource(); s.buffer = buf; s.loop = true; const f = a.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = a.createGain(); g.gain.value = 0; s.connect(f); f.connect(g); g.connect(out); s.start(); return { f, g }; };
+    SND.wind = loop(500, .7); SND.rain = loop(2600, .4, "highpass"); SND.crowd = loop(900, .9);
+  } catch (e) { SND.ctx = null; } };
+SND.dist = p => { if (!p) return 1; const d = camera.position.distanceTo(p); return Math.max(0, 1 - d/260); };
+SND.burst = (vol, freq, dur, q = 1, type = "lowpass") => { const a = SND.ctx; if (!a || !SND.on || vol <= .01) return; const s = a.createBufferSource(); s.buffer = SND.noise; const f = a.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = a.createGain(), t = a.currentTime; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur); s.connect(f); f.connect(g); g.connect(SND.out); s.start(t, Math.random()*1.5); s.stop(t + dur + .05); };
+SND.tone = (vol, f0, f1, dur, type = "sine") => { const a = SND.ctx; if (!a || !SND.on || vol <= .01) return; const o = a.createOscillator(), g = a.createGain(), t = a.currentTime; o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + dur); o.connect(g); g.connect(SND.out); o.start(t); o.stop(t + dur + .05); };
+SND.crash = (iv, p) => { const v = Math.min(1, iv/18)*SND.dist(p), now = performance.now(); if (v < .03 || (now - (SND.lastC || 0) < 70 && v < .6)) return; SND.lastC = now; /* a big pile-up shouldn't turn into noise */ SND.burst(v*.9, 1200 + iv*60, .35 + v*.4, .8); SND.tone(v*.7, 110, 38, .45); if (iv > 8) SND.burst(v*.35, 4200, .25, 2, "bandpass"); };
+SND.thud = (air, p) => { const v = Math.min(1, air/2.5)*SND.dist(p); SND.tone(v*.6, 90, 35, .3); SND.burst(v*.4, 700, .25); if (air > 1) SND.screech(v*.5); };
+SND.screech = v => { const a = SND.ctx; if (!a || !SND.on || v < .03) return; const o = a.createOscillator(), lf = a.createOscillator(), lg = a.createGain(), f = a.createBiquadFilter(), g = a.createGain(), t = a.currentTime;
+  o.type = "sawtooth"; o.frequency.value = 820 + Math.random()*200; lf.frequency.value = 23; lg.gain.value = 60; lf.connect(lg); lg.connect(o.frequency); f.type = "bandpass"; f.frequency.value = 1500; f.Q.value = 3;
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v*.35, t + .04); g.gain.exponentialRampToValueAtTime(.0001, t + .55); o.connect(f); f.connect(g); g.connect(SND.out); o.start(t); lf.start(t); o.stop(t + .6); lf.stop(t + .6); };
+SND.roar = p => { const v = Math.max(.35, SND.dist(p)); SND.tone(v*.8, 120, 55, 1.6, "sawtooth"); SND.tone(v*.5, 180, 70, 1.4, "square"); SND.burst(v*.5, 500, 1.5, 2, "bandpass"); };
+SND.beep = hi => SND.tone(.35, hi ? 1320 : 880, hi ? 1320 : 880, hi ? .5 : .18, "square");
+SND.pop = (p) => { const v = Math.max(.15, SND.dist(p)*1.5); setTimeout(() => { SND.burst(v*.6, 2500, .5, .7); SND.tone(v*.3, 200, 60, .4); }, 900 + Math.random()*400); };
+SND.cheer = () => { if (!SND.crowd) return; const g = SND.crowd.g.gain, t = SND.ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(.55, t + .4); g.linearRampToValueAtTime(.12, t + 4); };
+SND.update = dt => { const a = SND.ctx; if (!a) return; const t = a.currentTime, on = SND.on && !(typeof WATCH !== "undefined" && WATCH === null && false);
+  const fc = race && cars.length ? focusCar() : null, sp = fc && race.phase !== "grid" ? Math.min(1, (fc.spd || 0)/55) : 0, slow = RP.active ? .35 : 1;
+  SND.wind.g.gain.setTargetAtTime(on ? sp*sp*.5*slow : 0, t, .25); SND.wind.f.frequency.setTargetAtTime(300 + sp*1400, t, .3);
+  SND.rain.g.gain.setTargetAtTime(on && (opts.rain || WEATHER.wet) ? .16 : 0, t, .5);
+  const fd = track && track.finX ? Math.max(0, 1 - camera.position.distanceTo(_sndV.set(track.finX - 40, 4, -40))/220) : 0;
+  if (SND.crowd.g.gain.value < .15) SND.crowd.g.gain.setTargetAtTime(on ? fd*.12 : 0, t, .8); };
+const _sndV = new THREE.Vector3();
+addEventListener("pointerdown", () => SND.init(), { passive: true }); addEventListener("keydown", () => SND.init());
+/* ===== END F1 Bezerk code ===== */
+  return { SND, HOSTS, COMM, say, commStop };
+})();
+const SND = F1.SND; SND.on = opts.sound;
+F1.HOSTS.rex.tag = "BARRY"; F1.HOSTS.pri.tag = "JEN"; // only the caption names change: Barry speaks with Rex's voice, Jen with Priya's
+function captionBusy() { return F1.COMM.busy; }
+function say(text, dur = 2.4, pri = 1, who = "a") { if (!text || race.phase === "replay") return; // dur is kept for the callers; F1 Bezerk times its own captions
+  F1.say(who === "a" ? "rex" : "pri", text.replace(/♛/g, "").replace(/\b[A-Z]{3}\b/g, m => DBY[m] ? DBY[m].name.split(" ").slice(-1)[0] : m), pri); } // surnames, not three-letter codes
+function speak(text, who = "a", pri = 1) { say(text, 0, pri, who); }
 function setCaption(t) { say(t); }
 const pick = a => a[Math.floor(Math.random()*a.length)];
 function jen(lines, delay = 1.1, pri = 1) { setTimeout(() => { if (race.phase === "race" || race.phase === "done") say(typeof lines === "string" ? lines : pick(lines), 2.4, pri, "b"); }, delay*1000/Math.max(1, opts.speed)); }
-
-/* ---------- race sounds, made on the fly with the browser's own audio (no sound files to load) ---------- */
-const SND = { ctx: null, master: null, noise: null, roll: null, rollF: null, crowd: null, crowdF: null, cheer: 0, last: {} };
-function audioInit() {
-  if (SND.ctx) { if (SND.ctx.state === "suspended") SND.ctx.resume(); return; }
-  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; let ctx; try { ctx = SND.ctx = new AC(); } catch (e) { return; }
-  SND.master = ctx.createGain(); SND.master.gain.value = opts.sound ? .9 : 0; SND.master.connect(ctx.destination);
-  const nb = ctx.createBuffer(1, ctx.sampleRate*2, ctx.sampleRate), d = nb.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { b = .97*b + .03*(Math.random()*2 - 1); d[i] = b*3 + (Math.random()*2 - 1)*.15; } SND.noise = nb; // same smooth noise as F1 Bezerk
-  const loop = (type, f, q) => { const src = ctx.createBufferSource(); src.buffer = nb; src.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; src.connect(fl).connect(g).connect(SND.master); src.start(); return [g, fl]; };
-  [SND.roll, SND.rollF] = loop("lowpass", 300, .8); [SND.crowd, SND.crowdF] = loop("bandpass", 900, .6);
-  const wo = SND.whirrO = ctx.createOscillator(), wf = ctx.createBiquadFilter(), wg = SND.whirr = ctx.createGain(); wo.type = "sawtooth"; wo.frequency.value = 120; wf.type = "lowpass"; wf.frequency.value = 1400; wg.gain.value = 0; wo.connect(wf).connect(wg).connect(SND.master); wo.start();
-}
-function soundState() { const n = $("sndNote"), c = SND.ctx;
-  if (!opts.sound) { n.style.display = "none"; return; }
-  if (!c) { n.textContent = window.AudioContext || window.webkitAudioContext ? "Tap anywhere for sound" : "This viewer has no sound. Open the page in Chrome to hear it."; n.style.display = "block"; return; }
-  if (c.state === "running") { n.style.display = "none"; return; }
-  n.textContent = SND.tried ? "Sound is blocked here. Open the page in Chrome to hear it." : "Tap anywhere for sound"; n.style.display = "block"; }
-function checkVoices() { if (!opts.voice || VOX.checked) return; VOX.checked = true;
-  setTimeout(() => { if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) voiceProblem("no voices"); }, 2000); } // phones load their voice list late; like F1 Bezerk, speak anyway
-function unlockAudio(e) { const tap = !e || /^(click|touchend|pointerup|keydown)$/.test(e.type) || e.type === "pointerdown" && e.pointerType === "mouse"; // phones only allow sound from a finished tap, not the moment a finger lands
-  const first = tap && !SND.tapped; if (tap) SND.tapped = true; audioInit(); SND.tried = true; setTimeout(soundState, 600); if (SND.ctx && !SND.blip) { SND.blip = true; tone(660, .08, "sine", .05); } checkVoices(); if (tap && window.speechSynthesis && !VOX.unlocked) { VOX.unlocked = true; pickVoices(); }
-  if (first) updateIntro(0); } // the intro's first words go out inside this tap, which every phone allows
-for (const ev of ["pointerdown", "touchstart", "pointerup", "touchend", "click", "keydown"]) addEventListener(ev, unlockAudio, { passive: true });
-function env(g, t, a, peak, dec) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + dec); }
-function tone(f, dur, type = "sine", vol = .2, slide = 0, delay = 0) { const c = SND.ctx; if (!c) return; const t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur); env(g, t, .005, vol, dur); o.connect(g).connect(SND.master); o.start(t); o.stop(t + dur + .05); }
-function burst(dur, type, f, q, vol, delay = 0) { const c = SND.ctx; if (!c) return; const t = c.currentTime + delay, src = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); src.buffer = SND.noise; src.playbackRate.value = .8 + Math.random()*.4; fl.type = type; fl.frequency.value = f; fl.Q.value = q; env(g, t, .004, vol, dur); src.connect(fl).connect(g).connect(SND.master); src.start(t, Math.random()*1.5, dur + .1); }
-function sfx(kind, amt = 1, key = kind) {
-  const c = SND.ctx; if (!c || !opts.sound || race.phase === "replay" && kind !== "roll") return; const now = c.currentTime; if (SND.last[key] && now - SND.last[key] < .07) return; SND.last[key] = now; amt = clamp(amt, .1, 1.5);
-  if (kind === "gate") { tone(140, .3, "square", .18, 55); burst(.25, "bandpass", 2600, 1.2, .35); tone(820, .4, "triangle", .1); tone(1230, .35, "triangle", .07); }
-  else if (kind === "hit") { burst(.07, "bandpass", 1500 + Math.random()*900, 1.4, .16*amt); tone(1050 + Math.random()*500, .09, "triangle", .12*amt, 700); tone(210 + Math.random()*60, .07, "sine", .14*amt, 120); }
-  else if (kind === "clack") { burst(.05, "bandpass", 2400, 1.2, .12*amt); tone(1700 + Math.random()*500, .05, "square", .035*amt); }
-  else if (kind === "crash") { for (let k = 0; k < 6; k++) { const dl = k*.06 + Math.random()*.03; burst(.06, "bandpass", 1200 + Math.random()*2400, 1.2, .16*amt*(1 - k*.12), dl); tone(800 + Math.random()*1400, .08, "triangle", .1*amt*(1 - k*.12), 500, dl); } tone(160, .3, "triangle", .3*amt, 50); cheer(.25, "ooh"); }
-  else if (kind === "thud") { tone(170, .25, "triangle", .35*amt, 55); burst(.12, "lowpass", 500, .7, .25*amt); }
-  else if (kind === "finish") { tone(1320, .9, "sine", .2); tone(1980, .7, "sine", .1, 0, .02); cheer(.5); }
-  else if (kind === "beep") tone(990, .18, "sine", .12);
-  else if (kind === "chime") { tone(660, .18, "triangle", .12); tone(990, .3, "triangle", .12, 0, .16); }
-}
-function cheer(amount, kind = "cheer") { SND.cheer = Math.max(SND.cheer, amount); if (SND.crowdF && SND.ctx) SND.crowdF.frequency.setTargetAtTime(kind === "ooh" ? 650 : 1100, SND.ctx.currentTime, .05); }
-function updateSound(dt) {
-  const c = SND.ctx; if (!c || !SND.roll) return; const t = c.currentTime;
-  let sum = 0, n = 0; for (const car of race.cars) { const v = car.estV || 0; if (v > .5 && car.status !== "fly" && car.status !== "out") { sum += v; n++; } }
-  const moving = race.phase === "race" || race.phase === "replay", avg = n ? sum/n : 0, rv = moving ? clamp(avg/45, 0, 1)*clamp(n/3, .4, 1.2)*.35 : 0;
-  SND.roll.gain.setTargetAtTime(opts.sound ? rv : 0, t, .08); SND.rollF.frequency.setTargetAtTime(160 + avg*9*(race.ts < 1 ? .5 : 1), t, .1);
-  SND.cheer = Math.max(0, SND.cheer - dt*.25); const near = moving && race.cars.some(car => car.s > track.finish - 60 && car.s < track.finish + 10) ? .08 : 0;
-  SND.crowd.gain.setTargetAtTime(opts.sound ? near*.6 + SND.cheer*.7 : 0, t, .15);
-  if (SND.whirr) { SND.whirr.gain.setTargetAtTime(opts.sound ? rv*.3 : 0, t, .08); SND.whirrO.frequency.setTargetAtTime(90 + avg*6*(race.ts < 1 ? .6 : 1), t, .1); }
-  if (SND.cheer < .05 && SND.crowdF) SND.crowdF.frequency.setTargetAtTime(900, t, .4);
-}
+/* Downhill's race events, played with F1 Bezerk's sound functions */
+function sfx(kind, amt = 1) { if (race.phase === "replay") return; amt = clamp(amt, .1, 1.5);
+  if (kind === "gate") SND.beep(true);
+  else if (kind === "hit") SND.crash(amt*10);
+  else if (kind === "clack") SND.crash(amt*5);
+  else if (kind === "crash") SND.crash(amt*18);
+  else if (kind === "thud") SND.thud(amt*2.5);
+  else if (kind === "finish") { SND.beep(true); SND.cheer(); }
+  else if (kind === "beep" || kind === "chime") SND.beep(false); }
+function updateSound(dt) { SND.update(dt); }
+function soundState() { const n = $("sndNote"); if (!SND.tapped && (opts.sound || opts.voice)) { n.textContent = "Tap anywhere to start"; n.style.display = "block"; } else n.style.display = "none"; }
+function tapStart(e) { if (SND.tapped) return; SND.tapped = true; soundState(); if (INTRO.on) updateIntro(0); } // the intro starts on the first tap
+for (const ev of ["click", "keydown"]) addEventListener(ev, tapStart, { passive: true });
 
 /* ---------- panels ---------- */
 const fmt = t => t.toFixed(2);
@@ -1222,8 +1220,8 @@ const isPhone = () => innerWidth <= 820 || innerHeight <= 500;
 function fastLabel() { $("btnFast").textContent = isPhone() ? "×3" : "Fast ×3"; } fastLabel(); addEventListener("resize", fastLabel);
 $("btnFast").onclick = () => { opts.speed = opts.speed > 1 ? 1 : 3; $("btnFast").classList.toggle("on", opts.speed > 1); };
 $("btnSlow").onclick = () => { opts.slowmo = !opts.slowmo; $("btnSlow").classList.toggle("on", opts.slowmo); };
-$("btnVoice").onclick = () => { opts.voice = !opts.voice; $("btnVoice").classList.toggle("on", opts.voice); $("btnVoice").textContent = opts.voice ? "Voice on" : "Voice off"; VOX.q.length = 0; if (!opts.voice && window.speechSynthesis) speechSynthesis.cancel(); if (!opts.voice && CLV.tts) { CLV.pending = 0; Promise.resolve(CLV.tts.stop()).catch(() => {}); } if (opts.voice) { VOX.ok = !!window.speechSynthesis; VOX.warned = false; say("Barry here with Jen. We're on the air!", 2.5, 2); } };
-$("btnSound").onclick = () => { opts.sound = !opts.sound; $("btnSound").classList.toggle("on", opts.sound); $("btnSound").textContent = opts.sound ? "Sound on" : "Sound off"; audioInit(); if (SND.master) SND.master.gain.value = opts.sound ? .9 : 0; };
+$("btnVoice").onclick = () => { opts.voice = !opts.voice; $("btnVoice").classList.toggle("on", opts.voice); $("btnVoice").textContent = opts.voice ? "Voice on" : "Voice off"; if (!opts.voice) F1.commStop(); }; // like F1 Bezerk's commentary switch
+$("btnSound").onclick = () => { opts.sound = !opts.sound; $("btnSound").classList.toggle("on", opts.sound); $("btnSound").textContent = opts.sound ? "Sound on" : "Sound off"; SND.on = opts.sound; if (SND.on) SND.init(); }; // like F1 Bezerk's sound switch
 $("btnLabels").onclick = () => { opts.labels = !opts.labels; $("btnLabels").classList.toggle("on", opts.labels); race.cars.forEach(c => c.model.tag.visible = opts.labels); };
 addEventListener("keydown", e => { if (e.target && e.target.tagName === "INPUT") return; const k = e.key;
   if (k === " ") { e.preventDefault(); $("btnStart").onclick(); } const cams = { 1: "auto", 2: "corner", 3: "chase", 4: "heli", 5: "gate" }; if (cams[k]) setCam(cams[k]); if (k === "f" || k === "F") $("btnFast").onclick(); if (k === "r" || k === "R") startReplay(); if (k === "n" || k === "N") $("btnNight").onclick(); });
@@ -1237,14 +1235,13 @@ function update(dtReal) {
     if (race.phase === "race") recordFrame(); }
   for (const c of race.cars) { c.estV = dtReal > 0 && c.prevS !== undefined ? Math.abs(c.s - c.prevS)/dtReal : 0; c.prevS = c.s; }
   updateSound(dtReal); if ((SND.noteT = (SND.noteT || 0) - dtReal) <= 0) { SND.noteT = .5; soundState(); } updateIntro(dtReal); updateCamera(dtReal); updateSun(); updateLamps();
-  if (capT > 0) { capT -= dtReal; if (capT <= 0) $("caption").classList.remove("on"); }
   uiT -= dtReal; if (uiT <= 0 && race.phase === "race") { uiT = .2; updateLineup(); }
   $("timer").textContent = race.phase === "lineup" ? "0.00" : race.phase === "replay" ? fmt(Math.max(0, REP.t)) : race.phase === "done" && race.results[0] && race.results[0].t ? fmt(race.results[0].t) : fmt(Math.max(0, race.t));
 }
 function frame(now) { requestAnimationFrame(frame); const dt = lastT ? clamp((now - lastT)/1000, 0, .05) : 1/60; lastT = now; update(dt); renderer.render(scene, camera); }
 if ((() => { try { return localStorage.getItem(NIGHT_KEY) === "1"; } catch (e) { return false; } })()) applyNight(true);
 newTournament(); updateCamera(1); requestAnimationFrame(frame);
-window.__dh = { unlockAudio, SND, VOX, REP, INTRO, startReplay, stopReplay, applyNight, TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
+window.__dh = { unlockAudio: e => { SND.init(); tapStart(e); }, SND, F1, REP, INTRO, startReplay, stopReplay, applyNight, TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
 </script>
 </body>
 </html>
