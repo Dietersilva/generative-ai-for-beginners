@@ -19,7 +19,7 @@ A new game, built from scratch. Only the cars and the 22 drivers come from F1 Be
 
 ## Round 5: sound and commentators
 - **Race sounds** made live with the browser's own audio (no sound files): the gate clank, the rumble of rolling wheels (louder as the pack speeds up), wall hits, car-on-car clacks, crashes, landings, a crowd that cheers at the finish and gasps at crashes, a bell at the line and a chime for intros. Sound starts on the first tap (browsers block sound until then). A "Tap anywhere for sound" note shows until it's running, and says so if the viewer blocks sound.
-- **Two commentators:** Barry calls the race (start, each section of the road, lead changes, the finish) and Jen reacts (crashes, saves, wins). Captions show who is talking. Voices come from the device's own speech, with surnames spoken instead of codes. Where the viewer has no speech voices, the commentary stays as on-screen text and the Voice button reads "Voice n/a".
+- **Two commentators:** Barry calls the race (start, each section of the road, lead changes, the finish) and Jen reacts (crashes, saves, wins). Captions show who is talking. Voices: on claude.ai the page uses Claude's own voices (the `tts` capability, the same way F1 Bezerk v2.0's hosts talk; Barry is "rounded", Jen "airy"), which also work inside the Claude app. Elsewhere it falls back to the device's own speech. Surnames are spoken instead of codes. The live page needs the capability `tts` declared; keep it when you republish. Where the viewer has no speech voices, the commentary stays as on-screen text and the Voice button reads "Voice n/a".
 - Sound and Voice are on by default; both can be switched off under More.
 
 ## Round 4: intros, replays and night races

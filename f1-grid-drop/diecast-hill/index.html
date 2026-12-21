@@ -1069,11 +1069,29 @@ function pickVoices() { try { const all = speechSynthesis.getVoices(), en = all.
   const m = pool.find(v => /male|daniel|david|george|guy|james|fred|alex/i.test(v.name) && !/female/i.test(v.name)), f = pool.find(v => /female|samantha|victoria|karen|zira|susan|serena|google uk english female|tessa|moira/i.test(v.name));
   VOX.a = m || pool[0]; VOX.b = f && f !== VOX.a ? f : (pool.find(v => v !== VOX.a) || pool[0]); } catch (e) {} }
 if (window.speechSynthesis) { pickVoices(); try { speechSynthesis.onvoiceschanged = pickVoices; } catch (e) {} } else VOX.ok = false;
+// Claude voices: on claude.ai the page can speak with Claude's own voices (the same way F1 Bezerk's hosts talk), which also works inside the
+// Claude app where the phone's built-in voices don't. Without it, the device's voices are used, and without those, the words stay on screen.
+const CLV = { tts: null, off: false, wait: new Set(), n: 0 }; // wait: lines handed over that haven't started yet
+(async () => { for (let i = 0; i < 30 && !(window.claude && window.claude.use); i++) await new Promise(r => setTimeout(r, 100));
+  if (!window.claude || !window.claude.use) return;
+  try { const t = await Promise.race([Promise.resolve(window.claude.use("tts")).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))]); if (!t) return;
+    CLV.tts = t; VOX.ok = true; if (VOX.warned) { VOX.warned = false; $("btnVoice").textContent = opts.voice ? "Voice on" : "Voice off"; }
+    try { t.onState(e => { if (e.state === "idle") CLV.wait.clear(); if (e.state === "idle" && e.reason === "not_granted") CLV.off = true; }); } catch (e) {}
+    try { t.onLine(e => { if (e && e.id) CLV.wait.delete(e.id); }); } catch (e) {}
+  } catch (e) {} })();
+function claudeSay(text, who, pri) { const t = CLV.tts, id = "l" + (++CLV.n), line = [{ text, id, voice: who === "a" ? "rounded" : "airy", rate: who === "a" ? 1.15 : 1.05, language: "en" }];
+  if (pri < 3 && CLV.wait.size >= 2) return true; // too much to say; skip the small stuff
+  if (pri >= 3) CLV.wait.clear(); CLV.wait.add(id);
+  const p = pri >= 3 ? t.speak(line) : t.add(line);
+  Promise.resolve(p).catch(e => { if (e && e.code === "not_granted") CLV.off = true; }).finally(() => CLV.wait.delete(id)); return true; }
 function say(text, dur = 2.4, pri = 1, who = "a") { if (!text) { $("caption").classList.remove("on"); capT = 0; return; }
   if (capT > 0 && pri < capPri) { if (pri >= 1) speak(text, who, pri); return; }
   $("caption").textContent = `${CREW[who]}: ${text}`; $("caption").classList.add("on"); capT = dur; capPri = pri; speak(text, who, pri); }
 function speak(text, who = "a", pri = 1) {
-  if (!opts.voice || !VOX.ok || !window.SpeechSynthesisUtterance || race.phase === "replay") return;
+  if (!opts.voice || race.phase === "replay") return;
+  const said = text.replace(/♛/g, "").replace(/\b[A-Z]{3}\b/g, m => DBY[m] ? DBY[m].name.split(" ").slice(-1)[0] : m);
+  if (CLV.tts && !CLV.off) { try { if (claudeSay(said, who, pri)) return; } catch (e) {} }
+  if (!VOX.ok || !window.SpeechSynthesisUtterance) return;
   if (pri >= 3) { VOX.q.length = 0; try { speechSynthesis.cancel(); } catch (e) {} VOX.busy = false; }
   if (VOX.q.length >= 2 && pri < 2) return; // too much to say; skip the small stuff
   VOX.q.push({ text: text.replace(/♛/g, "").replace(/\b[A-Z]{3}\b/g, m => DBY[m] ? DBY[m].name.split(" ").slice(-1)[0] : m), who }); pumpVoice(); } // say surnames, not three-letter codes
@@ -1107,7 +1125,7 @@ function soundState() { const n = $("sndNote"), c = SND.ctx;
   if (c.state === "running") { n.style.display = "none"; return; }
   n.textContent = SND.tried ? "Sound is blocked here. Open the page in Chrome to hear it." : "Tap anywhere for sound"; n.style.display = "block"; }
 function checkVoices() { if (!opts.voice || VOX.checked) return; VOX.checked = true;
-  setTimeout(() => { let n = 0; try { n = window.speechSynthesis ? speechSynthesis.getVoices().length : 0; } catch (e) {}
+  setTimeout(() => { if (CLV.tts && !CLV.off) return; let n = 0; try { n = window.speechSynthesis ? speechSynthesis.getVoices().length : 0; } catch (e) {}
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance || n === 0) voiceProblem("no voices"); }, 2000); }
 function unlockAudio() { audioInit(); SND.tried = true; setTimeout(soundState, 600); if (SND.ctx && !SND.blip) { SND.blip = true; tone(660, .08, "sine", .05); } checkVoices(); if (window.speechSynthesis && !VOX.unlocked) { VOX.unlocked = true; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} pickVoices(); } }
 for (const ev of ["pointerdown", "touchstart", "keydown"]) addEventListener(ev, unlockAudio, { passive: true });
@@ -1190,7 +1208,7 @@ const isPhone = () => innerWidth <= 820 || innerHeight <= 500;
 function fastLabel() { $("btnFast").textContent = isPhone() ? "×3" : "Fast ×3"; } fastLabel(); addEventListener("resize", fastLabel);
 $("btnFast").onclick = () => { opts.speed = opts.speed > 1 ? 1 : 3; $("btnFast").classList.toggle("on", opts.speed > 1); };
 $("btnSlow").onclick = () => { opts.slowmo = !opts.slowmo; $("btnSlow").classList.toggle("on", opts.slowmo); };
-$("btnVoice").onclick = () => { opts.voice = !opts.voice; $("btnVoice").classList.toggle("on", opts.voice); $("btnVoice").textContent = opts.voice ? "Voice on" : "Voice off"; VOX.q.length = 0; if (!opts.voice && window.speechSynthesis) speechSynthesis.cancel(); if (opts.voice) { VOX.ok = !!window.speechSynthesis; VOX.warned = false; say("Barry here with Jen. We're on the air!", 2.5, 2); } };
+$("btnVoice").onclick = () => { opts.voice = !opts.voice; $("btnVoice").classList.toggle("on", opts.voice); $("btnVoice").textContent = opts.voice ? "Voice on" : "Voice off"; VOX.q.length = 0; if (!opts.voice && window.speechSynthesis) speechSynthesis.cancel(); if (!opts.voice && CLV.tts) { CLV.pending = 0; Promise.resolve(CLV.tts.stop()).catch(() => {}); } if (opts.voice) { VOX.ok = !!window.speechSynthesis; VOX.warned = false; say("Barry here with Jen. We're on the air!", 2.5, 2); } };
 $("btnSound").onclick = () => { opts.sound = !opts.sound; $("btnSound").classList.toggle("on", opts.sound); $("btnSound").textContent = opts.sound ? "Sound on" : "Sound off"; audioInit(); if (SND.master) SND.master.gain.value = opts.sound ? .9 : 0; };
 $("btnLabels").onclick = () => { opts.labels = !opts.labels; $("btnLabels").classList.toggle("on", opts.labels); race.cars.forEach(c => c.model.tag.visible = opts.labels); };
 addEventListener("keydown", e => { if (e.target && e.target.tagName === "INPUT") return; const k = e.key;
