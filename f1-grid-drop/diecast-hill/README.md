@@ -47,3 +47,8 @@ A new game, built from scratch. Only the cars and the 22 drivers come from F1 Be
 ## Files
 - `index.html`: the whole game in one page (three.js 0.160 from jsDelivr).
 - `screens/`: pictures from the headless test renders.
+
+## Sound fix (Dec 21)
+- The noise every effect is built from switched between two kinds of noise on every sample, which turns into plain hiss. It now uses F1 Bezerk's smooth noise.
+- The crowd no longer hisses all the time; it only cheers at crashes and the finish. Hits and crashes add a metal "tink" and the cars have a whirr that follows their speed, so a phone speaker plays more than noise.
+- Commentary uses the device's own voices first (as F1 Bezerk does). Claude voices are used only where there are none, and if they don't start within 6 seconds the page goes back to device voices or captions.

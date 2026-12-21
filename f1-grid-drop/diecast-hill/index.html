@@ -1076,21 +1076,23 @@ const CLV = { tts: null, off: false, wait: new Set(), n: 0 }; // wait: lines han
   if (!window.claude || !window.claude.use) return;
   try { const t = await Promise.race([Promise.resolve(window.claude.use("tts")).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))]); if (!t) return;
     CLV.tts = t; VOX.ok = true; if (VOX.warned) { VOX.warned = false; $("btnVoice").textContent = opts.voice ? "Voice on" : "Voice off"; }
-    try { t.onState(e => { if (e.state === "idle") CLV.wait.clear(); if (e.state === "idle" && e.reason === "not_granted") CLV.off = true; }); } catch (e) {}
-    try { t.onLine(e => { if (e && e.id) CLV.wait.delete(e.id); }); } catch (e) {}
+    try { t.onState(e => { if (e.state === "speaking") CLV.started = true; if (e.state === "idle") CLV.wait.clear(); if (e.state === "idle" && e.reason === "not_granted") CLV.off = true; }); } catch (e) {}
+    try { t.onLine(e => { CLV.started = true; if (e && e.id) CLV.wait.delete(e.id); }); } catch (e) {}
   } catch (e) {} })();
-function claudeSay(text, who, pri) { const t = CLV.tts, id = "l" + (++CLV.n), line = [{ text, id, voice: who === "a" ? "rounded" : "airy", rate: who === "a" ? 1.15 : 1.05, language: "en" }];
+function deviceVoices() { try { return !!(window.speechSynthesis && window.SpeechSynthesisUtterance && VOX.ok && speechSynthesis.getVoices().length); } catch (e) { return false; } }
+function claudeOff() { CLV.off = true; CLV.wait.clear(); if (!deviceVoices()) voiceProblem("no voices"); }
+function claudeSay(text, who, pri) { if (!CLV.started && !CLV.probe) CLV.probe = setTimeout(() => { CLV.probe = 0; if (!CLV.started) claudeOff(); }, 6000); /* nothing heard: fall back */ const t = CLV.tts, id = "l" + (++CLV.n), line = [{ text, id, voice: who === "a" ? "rounded" : "airy", rate: who === "a" ? 1.15 : 1.05, language: "en" }];
   if (pri < 3 && CLV.wait.size >= 2) return true; // too much to say; skip the small stuff
   if (pri >= 3) CLV.wait.clear(); CLV.wait.add(id);
   const p = pri >= 3 ? t.speak(line) : t.add(line);
-  Promise.resolve(p).catch(e => { if (e && e.code === "not_granted") CLV.off = true; }).finally(() => CLV.wait.delete(id)); return true; }
+  Promise.resolve(p).then(() => { CLV.started = true; }, e => { if (e && e.code === "not_granted" || !CLV.started && !(e && /busy|rate_limited/.test(e.code || ""))) claudeOff(); }).finally(() => CLV.wait.delete(id)); return true; }
 function say(text, dur = 2.4, pri = 1, who = "a") { if (!text) { $("caption").classList.remove("on"); capT = 0; return; }
   if (capT > 0 && pri < capPri) { if (pri >= 1) speak(text, who, pri); return; }
   $("caption").textContent = `${CREW[who]}: ${text}`; $("caption").classList.add("on"); capT = dur; capPri = pri; speak(text, who, pri); }
 function speak(text, who = "a", pri = 1) {
   if (!opts.voice || race.phase === "replay") return;
   const said = text.replace(/♛/g, "").replace(/\b[A-Z]{3}\b/g, m => DBY[m] ? DBY[m].name.split(" ").slice(-1)[0] : m);
-  if (CLV.tts && !CLV.off) { try { if (claudeSay(said, who, pri)) return; } catch (e) {} }
+  if (CLV.tts && !CLV.off && !deviceVoices()) { try { if (claudeSay(said, who, pri)) return; } catch (e) {} }
   if (!VOX.ok || !window.SpeechSynthesisUtterance) return;
   if (pri >= 3) { VOX.q.length = 0; try { speechSynthesis.cancel(); } catch (e) {} VOX.busy = false; }
   if (VOX.q.length >= 2 && pri < 2) return; // too much to say; skip the small stuff
@@ -1115,9 +1117,10 @@ function audioInit() {
   if (SND.ctx) { if (SND.ctx.state === "suspended") SND.ctx.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; let ctx; try { ctx = SND.ctx = new AC(); } catch (e) { return; }
   SND.master = ctx.createGain(); SND.master.gain.value = opts.sound ? .9 : 0; SND.master.connect(ctx.destination);
-  const nb = ctx.createBuffer(1, ctx.sampleRate*2, ctx.sampleRate), d = nb.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { const w = Math.random()*2 - 1; b = (b + .02*w)/1.02; d[i] = i % 2 ? w*.5 : b*3.5; } SND.noise = nb;
+  const nb = ctx.createBuffer(1, ctx.sampleRate*2, ctx.sampleRate), d = nb.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { b = .97*b + .03*(Math.random()*2 - 1); d[i] = b*3 + (Math.random()*2 - 1)*.15; } SND.noise = nb; // same smooth noise as F1 Bezerk
   const loop = (type, f, q) => { const src = ctx.createBufferSource(); src.buffer = nb; src.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; src.connect(fl).connect(g).connect(SND.master); src.start(); return [g, fl]; };
   [SND.roll, SND.rollF] = loop("lowpass", 300, .8); [SND.crowd, SND.crowdF] = loop("bandpass", 900, .6);
+  const wo = SND.whirrO = ctx.createOscillator(), wf = ctx.createBiquadFilter(), wg = SND.whirr = ctx.createGain(); wo.type = "sawtooth"; wo.frequency.value = 120; wf.type = "lowpass"; wf.frequency.value = 1400; wg.gain.value = 0; wo.connect(wf).connect(wg).connect(SND.master); wo.start();
 }
 function soundState() { const n = $("sndNote"), c = SND.ctx;
   if (!opts.sound) { n.style.display = "none"; return; }
@@ -1135,10 +1138,10 @@ function burst(dur, type, f, q, vol, delay = 0) { const c = SND.ctx; if (!c) ret
 function sfx(kind, amt = 1, key = kind) {
   const c = SND.ctx; if (!c || !opts.sound || race.phase === "replay" && kind !== "roll") return; const now = c.currentTime; if (SND.last[key] && now - SND.last[key] < .07) return; SND.last[key] = now; amt = clamp(amt, .1, 1.5);
   if (kind === "gate") { tone(140, .3, "square", .18, 55); burst(.25, "bandpass", 2600, 1.2, .35); tone(820, .4, "triangle", .1); tone(1230, .35, "triangle", .07); }
-  else if (kind === "hit") { burst(.07, "bandpass", 1500 + Math.random()*900, 1.4, .22*amt); tone(210 + Math.random()*60, .07, "sine", .14*amt, 120); }
-  else if (kind === "clack") burst(.05, "highpass", 2800, .7, .2*amt);
-  else if (kind === "crash") { for (let k = 0; k < 6; k++) burst(.06, "bandpass", 1200 + Math.random()*2400, 1.2, .25*amt*(1 - k*.12), k*.06 + Math.random()*.03); tone(95, .3, "sine", .3*amt, 45); cheer(.25, "ooh"); }
-  else if (kind === "thud") { tone(85, .25, "sine", .35*amt, 40); burst(.12, "lowpass", 500, .7, .25*amt); }
+  else if (kind === "hit") { burst(.07, "bandpass", 1500 + Math.random()*900, 1.4, .16*amt); tone(1050 + Math.random()*500, .09, "triangle", .12*amt, 700); tone(210 + Math.random()*60, .07, "sine", .14*amt, 120); }
+  else if (kind === "clack") { burst(.05, "bandpass", 2400, 1.2, .12*amt); tone(1700 + Math.random()*500, .05, "square", .035*amt); }
+  else if (kind === "crash") { for (let k = 0; k < 6; k++) { const dl = k*.06 + Math.random()*.03; burst(.06, "bandpass", 1200 + Math.random()*2400, 1.2, .16*amt*(1 - k*.12), dl); tone(800 + Math.random()*1400, .08, "triangle", .1*amt*(1 - k*.12), 500, dl); } tone(160, .3, "triangle", .3*amt, 50); cheer(.25, "ooh"); }
+  else if (kind === "thud") { tone(170, .25, "triangle", .35*amt, 55); burst(.12, "lowpass", 500, .7, .25*amt); }
   else if (kind === "finish") { tone(1320, .9, "sine", .2); tone(1980, .7, "sine", .1, 0, .02); cheer(.5); }
   else if (kind === "beep") tone(990, .18, "sine", .12);
   else if (kind === "chime") { tone(660, .18, "triangle", .12); tone(990, .3, "triangle", .12, 0, .16); }
@@ -1150,7 +1153,8 @@ function updateSound(dt) {
   const moving = race.phase === "race" || race.phase === "replay", avg = n ? sum/n : 0, rv = moving ? clamp(avg/45, 0, 1)*clamp(n/3, .4, 1.2)*.35 : 0;
   SND.roll.gain.setTargetAtTime(opts.sound ? rv : 0, t, .08); SND.rollF.frequency.setTargetAtTime(160 + avg*9*(race.ts < 1 ? .5 : 1), t, .1);
   SND.cheer = Math.max(0, SND.cheer - dt*.25); const near = moving && race.cars.some(car => car.s > track.finish - 60 && car.s < track.finish + 10) ? .08 : 0;
-  SND.crowd.gain.setTargetAtTime(opts.sound ? (moving || race.phase === "lineup" ? .035 : .02) + near + SND.cheer : 0, t, .15);
+  SND.crowd.gain.setTargetAtTime(opts.sound ? near*.6 + SND.cheer*.7 : 0, t, .15);
+  if (SND.whirr) { SND.whirr.gain.setTargetAtTime(opts.sound ? rv*.3 : 0, t, .08); SND.whirrO.frequency.setTargetAtTime(90 + avg*6*(race.ts < 1 ? .6 : 1), t, .1); }
   if (SND.cheer < .05 && SND.crowdF) SND.crowdF.frequency.setTargetAtTime(900, t, .4);
 }
 
