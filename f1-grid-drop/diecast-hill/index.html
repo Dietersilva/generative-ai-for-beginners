@@ -283,7 +283,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, innerWidth < 820 ?
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0; renderer.outputColorSpace = THREE.SRGBColorSpace;
 $("stage").appendChild(renderer.domElement);
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0xcfc6b6); scene.fog = new THREE.Fog(0xcfc6b6, 500, 1600);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fc9ee); scene.fog = new THREE.Fog(0xbcdaf3, 500, 1600); // blue daytime sky
 const camera = new THREE.PerspectiveCamera(40, innerWidth/innerHeight, .3, 4000);
 addEventListener("resize", () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); });
 try { // a soft studio reflection for the car paint (a small room with light panels, the same idea as a photo studio)
@@ -412,7 +412,9 @@ const world = new THREE.Group(); scene.add(world);
   const floorT = canvasTex(512, 512, (x, w, h) => { for (let i = 0; i < 8; i++) { x.fillStyle = `hsl(28, ${32 + (i*7) % 12}%, ${44 + (i*13) % 9}%)`; x.fillRect(0, i*64, w, 64); x.fillStyle = "rgba(0,0,0,.25)"; x.fillRect(0, i*64, w, 2); x.fillRect(((i*173) % 400) + 40, i*64, 2, 64); } }, true);
   floorT.repeat.set(10, 10);
   const RS = 1500, floor = new THREE.Mesh(new THREE.PlaneGeometry(RS, RS), new THREE.MeshStandardMaterial({ map: floorT, roughness: .75 })); floor.rotation.x = -Math.PI/2; floor.position.set(tcx, FLOOR_Y, tcz); floor.receiveShadow = true; world.add(floor);
-  const wallM = new THREE.MeshStandardMaterial({ color: 0xd9cdb8, roughness: .95 }), WH = 420;
+  const skyT = canvasTex(1024, 512, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "#3f86d8"); g.addColorStop(.6, "#8cc0ee"); g.addColorStop(1, "#d6ebfa"); x.fillStyle = g; x.fillRect(0, 0, w, h); // a painted blue-sky backdrop on the walls, like a diorama
+    const R = rng(9); for (let k = 0; k < 14; k++) { const cx = R()*w, cy = h*(.12 + R()*.5), sc = 30 + R()*45; x.fillStyle = "rgba(255,255,255,.85)"; for (let j = 0; j < 6; j++) { x.beginPath(); x.ellipse(cx + (j - 2.5)*sc*.55, cy + Math.sin(j*1.7)*sc*.18, sc*(.55 + R()*.35), sc*(.32 + R()*.15), 0, 0, Math.PI*2); x.fill(); } } });
+  const wallM = new THREE.MeshBasicMaterial({ map: skyT }), WH = 420; world.userData.wallM = wallM;
   for (const [x, z, ry] of [[0, -RS/2, 0], [0, RS/2, Math.PI], [-RS/2, 0, Math.PI/2], [RS/2, 0, -Math.PI/2]]) { const wl = new THREE.Mesh(new THREE.PlaneGeometry(RS, WH), wallM); wl.position.set(tcx + x, FLOOR_Y + WH/2, tcz + z); wl.rotation.y = ry; world.add(wl); }
   const win = new THREE.Mesh(new THREE.PlaneGeometry(260, 150), new THREE.MeshBasicMaterial({ color: 0xdfeefa })); world.userData.win = win; win.position.set(tcx, FLOOR_Y + 210, tcz - RS/2 + 1); world.add(win);
   const sill = new THREE.Mesh(new THREE.BoxGeometry(280, 8, 10), new THREE.MeshStandardMaterial({ color: 0xf4efe6 })); sill.position.set(tcx, FLOOR_Y + 131, tcz - RS/2 + 5); world.add(sill);
@@ -799,7 +801,7 @@ function updateReplay(dtReal) {
 /* ---------- night races: the room goes dark, the street lamps, shop windows and signs light up ---------- */
 const NIGHT_KEY = "bezerkDownhill.night";
 function applyNight(on) { opts.night = on; try { localStorage.setItem(NIGHT_KEY, on ? "1" : "0"); } catch (e) {}
-  const bg = new THREE.Color(on ? 0x0d1018 : 0xcfc6b6); scene.background = bg; scene.fog.color.copy(bg);
+  const bg = new THREE.Color(on ? 0x0d1018 : 0x9fc9ee); scene.background = bg; scene.fog.color.set(on ? 0x0d1018 : 0xbcdaf3); if (world.userData.wallM) world.userData.wallM.color.set(on ? 0x161b28 : 0xffffff);
   hemi.color.set(on ? 0x5a6c9a : 0xfff3e2); hemi.groundColor.set(on ? 0x15151c : 0x4d4234); hemi.intensity = on ? .6 : 1.15;
   sun.color.set(on ? 0x9db4ff : 0xfff0d8); sun.intensity = on ? .55 : 2.3; renderer.toneMappingExposure = on ? 1.15 : 1;
   if (world.userData.win) world.userData.win.material.color.set(on ? 0x0e1a33 : 0xdfeefa);
