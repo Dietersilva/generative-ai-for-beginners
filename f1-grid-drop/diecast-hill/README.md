@@ -17,6 +17,11 @@ A new game, built from scratch. Only the cars and the 22 drivers come from F1 Be
 - The King is kept on the device between visits (with the date and number of defences), wears a gold crown on the car and a gold name tag, and sits out the tournament until the challenge.
 - The right-hand board shows every stage. **Fast ×3** (or F) speeds up a heat.
 
+## Round 5: sound and commentators
+- **Race sounds** made live with the browser's own audio (no sound files): the gate clank, the rumble of rolling wheels (louder as the pack speeds up), wall hits, car-on-car clacks, crashes, landings, a crowd that cheers at the finish and gasps at crashes, a bell at the line and a chime for intros. Sound starts on the first tap (browsers block sound until then). A "Tap anywhere for sound" note shows until it's running, and says so if the viewer blocks sound.
+- **Two commentators:** Barry calls the race (start, each section of the road, lead changes, the finish) and Jen reacts (crashes, saves, wins). Captions show who is talking. Voices come from the device's own speech, with surnames spoken instead of codes. Where the viewer has no speech voices, the commentary stays as on-screen text and the Voice button reads "Voice n/a".
+- Sound and Voice are on by default; both can be switched off under More.
+
 ## Round 4: intros, replays and night races
 - **Announcer intros:** each heat opens with a title card (stage and what's at stake), then the camera visits each car behind the gate with its lane, name, team, weight and qualifying form (the King gets his defences). Dropping the gate skips it. With Voice on, the browser reads it out.
 - **Replays:** every heat is recorded. Watch replay (or R) plays it back with the race cameras, the crash views and the photo-finish slow motion.
