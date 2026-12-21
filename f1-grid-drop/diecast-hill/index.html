@@ -281,7 +281,7 @@ function wheelMesh() {
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, innerWidth < 820 ? 1.5 : 2)); renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0; renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .72; renderer.outputColorSpace = THREE.SRGBColorSpace;
 $("stage").appendChild(renderer.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fc9ee); scene.fog = new THREE.Fog(0xbcdaf3, 500, 1600); // blue daytime sky
 const camera = new THREE.PerspectiveCamera(40, innerWidth/innerHeight, .3, 4000);
@@ -293,8 +293,13 @@ try { // a soft studio reflection for the car paint (a small room with light pan
     const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .97, .9).multiplyScalar(k) })); m.position.set(x, y, z); es.add(m); }
   LOOK.envDay = pm.fromScene(es, .03).texture; pm.dispose();
 } catch (e) { LOOK.envDay = null; }
-const hemi = new THREE.HemisphereLight(0xfff3e2, 0x4d4234, 1.15); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff0d8, 2.3); sun.castShadow = true; sun.shadow.mapSize.setScalar(innerWidth < 900 ? 2048 : 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .4; scene.add(sun, sun.target);
+new THREE.TextureLoader().load("assets/sky_day_1k.jpg", t => { // the same sky photo F1 Bezerk's cars reflect (copied from F1 Bezerk with the page)
+  try { t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; const pm = new THREE.PMREMGenerator(renderer); LOOK.envDay = pm.fromEquirectangular(t).texture; pm.dispose(); t.dispose();
+    if (!opts.night && !opts.rain) for (const m of PAINT) { m.envMap = LOOK.envDay; m.needsUpdate = true; } } catch (e) {} }, undefined, () => {});
+// daylight copied from F1 Bezerk's daytime (cool sky light, sun, blue fill, exposure .72), so the cars look the same as there
+const hemi = new THREE.HemisphereLight(0xd6e8ff, 0x557a3c, 1.05); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff6e6, 3.4); sun.castShadow = true; sun.shadow.mapSize.setScalar(innerWidth < 900 ? 2048 : 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .4; scene.add(sun, sun.target);
+const fill = new THREE.DirectionalLight(0x6f8cff, .3); fill.position.set(-80, 60, -120); scene.add(fill);
 
 function rng(seed) { return () => (seed = (seed*16807) % 2147483647)/2147483647; }
 function hashStr(s) { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; }
@@ -482,7 +487,7 @@ function camSpot(s, d, h) { // the preferred side unless the hill there is highe
   const ry = frameAt(s).P.y; let best = null;
   for (const sd of [1, -1]) { const p = roadPoint(s, sd*d, h), gy = obstH(p.x, p.z), over = gy - ry; if (!best || (best.over > .6 && over < best.over - .5)) best = { p, gy, over }; }
   best.p.y = Math.max(best.p.y, best.gy + 1.4); return best.p; }
-const FINISH_CAM = camSpot(track.finish - 3, HALF + 7, 11), FINISH_WIDE = camSpot(track.finish + 14, HALF + 8, 6);
+const FINISH_CAM = camSpot(track.finish - 3, HALF + 7, 11); let FINISH_WIDE = camSpot(track.finish + 14, HALF + 8, 6); // the after-race camera; moved below once the town stands
 const clearOfCams = (x, z, r = 6) => !CORNERS.some(cn => (cn.P.x - x)**2 + (cn.P.z - z)**2 < r*r);
 
 /* ---------- the model town: houses, shops, a hotel, a church, a gas station, barns and chalets along the road,
@@ -727,6 +732,16 @@ function signBoard(text, s, d, col = "#14161c", fg = "#ffd23f") {
     M.compose(V.set(x, y + 1.55, z), Q.identity(), Sx.set(1, 1, 1)); heads.setMatrixAt(i, M); heads.setColorAt(i, C.setHSL(.07, .45, .45 + R()*.3)); });
   bodies.castShadow = heads.castShadow = true; scen.add(bodies, heads); scen.userData.figs = { bodies, heads, fig };
 })();
+/* the after-race camera was chosen before the town was built, so a house could end up between it and the cars. Now, with the town
+   standing, it takes the first spot near the finish that has a clear view of the finish line and the run-off past it. */
+FINISH_WIDE = (() => { const tgt = []; for (const ds of [-10, 0, 10, 20]) for (const dd of [-HALF + 1, 0, HALF - 1]) tgt.push(roadPoint(track.finish + ds, dd, 1));
+  const clear = p => tgt.every(t => { for (let k = 1; k < 30; k++) { const a = k/30, x = lerp(p.x, t.x, a), y = lerp(p.y, t.y, a), z = lerp(p.z, t.z, a); if (obstH(x, z) > y - .8) return false; } return true; });
+  const open = (s, sd, d) => { for (let e = HALF + .5; e <= d + 2; e += .75) { const q = roadPoint(s, sd*e, 0); if (obstH(q.x, q.z) > groundH(q.x, q.z) + .05) return false; } return true; }; // nothing built between the camera and the road
+  for (const sd of [1, -1]) for (const ds of [14, 8, 20, 4, 26, 32]) for (const d of [HALF + 8, HALF + 5, HALF + 11]) for (const h of [8, 11, 6]) {
+    if (!open(track.finish + ds, sd, d)) continue; const p = roadPoint(track.finish + ds, sd*d, h); p.y = Math.max(p.y, obstH(p.x, p.z) + 1.4);
+    let roomy = true; for (let a = 0; a < 12 && roomy; a++) for (const r of [3, 6, 9]) { const x = p.x + Math.cos(a*Math.PI/6)*r, z = p.z + Math.sin(a*Math.PI/6)*r; if (obstH(x, z) > groundH(x, z) + .05) roomy = false; } // no building near it
+    if (roomy && clear(p)) return p; }
+  return roadPoint(track.finish + 6, 0, 22); })(); // nothing clear at the roadside: look down from above the finish
 
 /* ---------- cars ---------- */
 const weightOf = code => 65 + hashStr(code + "weight") % 51; // grams, 65 to 115, the same every time for each driver
@@ -831,8 +846,8 @@ function applyNight(on) { opts.night = on; try { localStorage.setItem(NIGHT_KEY,
   const wet = !!opts.rain, bg = new THREE.Color(on ? (wet ? 0x0a0c12 : 0x0d1018) : (wet ? 0x8a95a2 : 0x9fc9ee)); scene.background = bg; scene.fog.color.set(on ? bg.getHex() : wet ? 0x98a3ae : 0xbcdaf3); scene.fog.near = wet ? 260 : 500; scene.fog.far = wet ? 1150 : 1600;
   if (world.userData.wallM) world.userData.wallM.color.set(on ? 0x161b28 : wet ? 0xa3acb6 : 0xffffff);
   const rm = world.userData.roadM; if (rm) { rm.roughness = wet ? .22 : .85; rm.color.set(wet ? 0x8f959c : 0xffffff); rm.envMap = wet ? LOOK.envDay : null; rm.envMapIntensity = .9; rm.needsUpdate = true; } try { FX.sky(on, wet); } catch (e) {}
-  hemi.color.set(on ? 0x5a6c9a : 0xfff3e2); hemi.groundColor.set(on ? 0x15151c : 0x4d4234); hemi.intensity = (on ? .6 : 1.15)*(opts.rain ? .85 : 1);
-  sun.color.set(on ? 0x9db4ff : 0xfff0d8); sun.intensity = (on ? .55 : 2.3)*(opts.rain ? .45 : 1); renderer.toneMappingExposure = on ? 1.15 : 1;
+  hemi.color.set(on ? 0x5a6c9a : 0xd6e8ff); hemi.groundColor.set(on ? 0x15151c : 0x557a3c); hemi.intensity = on ? .6*(opts.rain ? .85 : 1) : opts.rain ? .95 : 1.05; fill.intensity = on ? .08 : .3;
+  sun.color.set(on ? 0x9db4ff : 0xfff6e6); sun.intensity = on ? .55*(opts.rain ? .45 : 1) : opts.rain ? 1.1 : 3.4; renderer.toneMappingExposure = on ? 1.15 : opts.rain ? .9 : .72; // day values as in F1 Bezerk
   if (world.userData.win) world.userData.win.material.color.set(on ? 0x0e1a33 : 0xdfeefa);
   if (scen.userData.headM) scen.userData.headM.emissiveIntensity = on ? 4 : 1.6;
   if (TOWN.winMat) { TOWN.winMat.emissive.set(on ? 0xffc46a : 0x000000); TOWN.winMat.emissiveIntensity = on ? 1.1 : 0; }
@@ -1344,7 +1359,7 @@ function frame(now) { requestAnimationFrame(frame); const dt = lastT ? clamp((no
 if ((() => { try { return localStorage.getItem(NIGHT_KEY) === "1"; } catch (e) { return false; } })()) applyNight(true);
 if ((() => { try { return localStorage.getItem(RAIN_KEY) === "1"; } catch (e) { return false; } })()) applyRain(true); else FX.sky(!!opts.night, false);
 newTournament(); updateCamera(1); requestAnimationFrame(frame);
-window.__dh = { FX, applyRain, camera, roadPoint, unlockAudio: e => { SND.init(); tapStart(e); }, SND, F1, REP, INTRO, startReplay, stopReplay, applyNight, TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
+window.__dh = { FX, applyRain, camera, roadPoint, scene, hemi, sun, renderer, LOOK, PAINT, get FINISH_WIDE() { return FINISH_WIDE; }, unlockAudio: e => { SND.init(); tapStart(e); }, SND, F1, REP, INTRO, startReplay, stopReplay, applyNight, TOWN, race, track, PIECES, update, dropGate, startHeatSetup, newDraw, newTournament, nextHeat, TOUR, setCam, camState, render: () => renderer.render(scene, camera), groundH, CORNERS, opts };
 </script>
 </body>
 </html>
