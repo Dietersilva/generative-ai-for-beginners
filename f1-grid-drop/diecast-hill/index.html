@@ -1076,6 +1076,7 @@ function pickVoices() { // copied from F1 Bezerk: Barry uses its Rex voice, Jen 
   } catch (e) {}
 }
 if (window.speechSynthesis) { pickVoices(); try { speechSynthesis.onvoiceschanged = pickVoices; } catch (e) {} } else VOX.ok = false;
+// (Not used for the commentary any more: like F1 Bezerk, Barry and Jen use only the device's voices, so they never switch voice mid-heat.)
 // Claude voices: on claude.ai the page can speak with Claude's own voices (the same way F1 Bezerk's hosts talk), which also works inside the
 // Claude app where the phone's built-in voices don't. Without it, the device's voices are used, and without those, the words stay on screen.
 const CLV = { tts: null, off: false, wait: new Set(), n: 0 }; // wait: lines handed over that haven't started yet
@@ -1099,7 +1100,6 @@ function say(text, dur = 2.4, pri = 1, who = "a") { if (!text) { $("caption").cl
 function speak(text, who = "a", pri = 1) {
   if (!opts.voice || race.phase === "replay") return;
   const said = text.replace(/♛/g, "").replace(/\b[A-Z]{3}\b/g, m => DBY[m] ? DBY[m].name.split(" ").slice(-1)[0] : m);
-  if (CLV.tts && !CLV.off && !deviceVoices()) { try { if (claudeSay(said, who, pri)) return; } catch (e) {} }
   if (!VOX.ok || !window.SpeechSynthesisUtterance) return;
   VOX.q.push({ text: said, who, pri, t: performance.now() }); // queued like F1 Bezerk: a line is never cut off, the big ones go first
   if (VOX.q.length > 6) { VOX.q.sort((a, b) => b.pri - a.pri || a.t - b.t); VOX.q.length = 6; VOX.q.sort((a, b) => a.t - b.t); }
@@ -1137,10 +1137,10 @@ function soundState() { const n = $("sndNote"), c = SND.ctx;
   if (c.state === "running") { n.style.display = "none"; return; }
   n.textContent = SND.tried ? "Sound is blocked here. Open the page in Chrome to hear it." : "Tap anywhere for sound"; n.style.display = "block"; }
 function checkVoices() { if (!opts.voice || VOX.checked) return; VOX.checked = true;
-  setTimeout(() => { if (CLV.tts && !CLV.off) return; let n = 0; try { n = window.speechSynthesis ? speechSynthesis.getVoices().length : 0; } catch (e) {}
-    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance || n === 0) voiceProblem("no voices"); }, 2000); }
+  setTimeout(() => { if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) voiceProblem("no voices"); }, 2000); } // phones load their voice list late; like F1 Bezerk, speak anyway
 function unlockAudio(e) { const tap = !e || /^(click|touchend|pointerup|keydown)$/.test(e.type) || e.type === "pointerdown" && e.pointerType === "mouse"; // phones only allow sound from a finished tap, not the moment a finger lands
-  if (tap) SND.tapped = true; audioInit(); SND.tried = true; setTimeout(soundState, 600); if (SND.ctx && !SND.blip) { SND.blip = true; tone(660, .08, "sine", .05); } checkVoices(); if (tap && window.speechSynthesis && !VOX.unlocked) { VOX.unlocked = true; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} pickVoices(); } }
+  const first = tap && !SND.tapped; if (tap) SND.tapped = true; audioInit(); SND.tried = true; setTimeout(soundState, 600); if (SND.ctx && !SND.blip) { SND.blip = true; tone(660, .08, "sine", .05); } checkVoices(); if (tap && window.speechSynthesis && !VOX.unlocked) { VOX.unlocked = true; pickVoices(); }
+  if (first) updateIntro(0); } // the intro's first words go out inside this tap, which every phone allows
 for (const ev of ["pointerdown", "touchstart", "pointerup", "touchend", "click", "keydown"]) addEventListener(ev, unlockAudio, { passive: true });
 function env(g, t, a, peak, dec) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + dec); }
 function tone(f, dur, type = "sine", vol = .2, slide = 0, delay = 0) { const c = SND.ctx; if (!c) return; const t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur); env(g, t, .005, vol, dur); o.connect(g).connect(SND.master); o.start(t); o.stop(t + dur + .05); }
