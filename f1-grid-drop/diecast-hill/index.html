@@ -761,12 +761,29 @@ function crownMesh() { // a little gold crown riding above the King's helmet
   for (let k = 0; k < 5; k++) { const a = k/5*Math.PI*2, sp = new THREE.Mesh(new THREE.ConeGeometry(.055, .17, 6), m), b = new THREE.Mesh(new THREE.SphereGeometry(.035, 8, 6), m);
     sp.position.set(Math.cos(a)*.225, .15, Math.sin(a)*.225); b.position.set(Math.cos(a)*.225, .25, Math.sin(a)*.225); sp.userData.own = b.userData.own = true; g.add(sp, b); }
   g.scale.setScalar(1.5); g.position.set(.3, .62, 0); return g; }
+/* ---------- die-cast toy details on top of F1 Bezerk's car: glossy metal paint, a metal base plate, chrome hubs, axle pins and a race number ---------- */
+const TOY = { base: new THREE.MeshStandardMaterial({ color: 0xb9bec7, metalness: .9, roughness: .32 }), chrome: new THREE.MeshStandardMaterial({ color: 0xe8ebf0, metalness: 1, roughness: .18 }),
+  plate: new THREE.BoxGeometry(4.3, .035, 1.2), rivet: new THREE.CylinderGeometry(.06, .06, .02, 10), axle: new THREE.CylinderGeometry(.028, .028, 1.98, 8).rotateX(Math.PI/2),
+  hub: new THREE.CylinderGeometry(.15, .15, .03, 18).rotateX(Math.PI/2), pin: new THREE.CylinderGeometry(.045, .045, .05, 10).rotateX(Math.PI/2), num: {} };
+TOY.chrome.metalness = .85; TOY.base.metalness = .8; for (const m of [TOY.chrome, TOY.base]) { m.envMap = LOOK.envDay; m.envMapIntensity = 1.1; PAINT.push(m); } // metal needs something to reflect
+const toyNumber = code => { let h = 0; for (const ch of code) h = (h*31 + ch.charCodeAt(0)) >>> 0; return 2 + h % 97; }; // made-up race numbers
+function toyDetails(g, d) {
+  const paint = g.children[0] && g.children[0].children[0]; if (paint && paint.material) { paint.material.metalness = .45; paint.material.roughness = .22; paint.material.envMapIntensity = .95; }
+  const plate = new THREE.Mesh(TOY.plate, TOY.base); plate.position.set(-.1, -.305, 0); g.add(plate);
+  for (const x of [1.3, -1.6]) { const r = new THREE.Mesh(TOY.rivet, TOY.chrome); r.position.set(x, -.325, 0); g.add(r); }
+  for (const x of [1.78, -1.52]) { const ax = new THREE.Mesh(TOY.axle, TOY.chrome); ax.position.set(x, -.28, 0); g.add(ax); }
+  const n = toyNumber(d.code), key = n + d.colour; let t = TOY.num[key];
+  if (!t) { t = TOY.num[key] = canvasTex(128, 128, (x, w, h) => { x.fillStyle = "#f4f6fa"; x.beginPath(); x.arc(64, 64, 60, 0, Math.PI*2); x.fill(); x.lineWidth = 8; x.strokeStyle = d.colour; x.stroke(); x.fillStyle = "#111"; x.font = "900 70px 'Arial Black', sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(String(n), 64, 68); }); }
+  const nm = new THREE.Mesh(new THREE.PlaneGeometry(.26, .26), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: .3, polygonOffset: true, polygonOffsetFactor: -3 })); nm.userData.own = true;
+  nm.rotation.order = "YXZ"; nm.rotation.set(-Math.PI/2, Math.PI/2, 0); nm.rotateOnWorldAxis(new THREE.Vector3(0, 0, 1), -.18); nm.position.set(1.72, .075, 0); g.add(nm);
+}
+function toyWheel(wm, outer) { const hub = new THREE.Mesh(TOY.hub, TOY.chrome); hub.position.z = outer*.222; wm.add(hub); const pin = new THREE.Mesh(TOY.pin, TOY.chrome); pin.position.z = outer*.245; wm.add(pin); }
 function buildCarModel(d, isKing = false) {
-  const g = new THREE.Group(); g.add(carMesh(d.colour, d.code, d.team)); const wheels = []; if (isKing) g.add(crownMesh());
+  const g = new THREE.Group(); g.add(carMesh(d.colour, d.code, d.team)); toyDetails(g, d); const wheels = []; if (isKing) g.add(crownMesh());
   if (!TYRE_MAT) TYRE_MAT = new THREE.MeshStandardMaterial({ map: tyreLetters(), transparent: true, alphaTest: .3, roughness: .8, polygonOffset: true, polygonOffsetFactor: -2 });
   [[1.78, .92], [1.78, -.92], [-1.52, .9], [-1.52, -.9]].forEach(([x, z], i) => { const w = new THREE.Group(), wm = wheelMesh(); wm.scale.set(1.06, 1.06, 1); w.add(wm);
     const lt = new THREE.Mesh(TYRE_TXT_GEO, TYRE_MAT); lt.position.z = (z > 0 ? 1 : -1)*.197; if (z < 0) lt.rotation.y = Math.PI; wm.add(lt);
-    w.position.set(x, -.28, z); g.add(w); wheels.push(wm); });
+    toyWheel(wm, z > 0 ? 1 : -1); w.position.set(x, -.28, z); g.add(w); wheels.push(wm); });
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 52, (x, w, h) => { x.fillStyle = isKing ? "rgba(70,52,6,.95)" : "rgba(11,16,27,.9)"; x.beginPath(); x.roundRect ? x.roundRect(2, 2, w - 4, h - 4, 10) : x.rect(2, 2, w - 4, h - 4); x.fill();
     if (isKing) { x.strokeStyle = "#ffd23f"; x.lineWidth = 3; x.stroke(); } x.fillStyle = d.colour; x.fillRect(2, 2, 12, h - 4); x.fillStyle = isKing ? "#ffd23f" : "#e8ecf6"; x.font = "800 40px 'Saira Condensed', sans-serif"; x.textBaseline = "middle"; x.fillText(d.code, 24, h/2 + 2); }), depthTest: true, transparent: true }));
@@ -774,7 +791,7 @@ function buildCarModel(d, isKing = false) {
   return { g, wheels, tag };
 }
 function disposeGroup(o) { o.traverse(n => { if (n.isMesh || n.isSprite) { if (n.geometry && n.geometry !== WHEEL_GEO && n.geometry !== DARK_GEO && n.geometry !== TYRE_TXT_GEO && n.geometry.userData.keep !== true && n.userData.own) n.geometry.dispose();
-  for (const m of [].concat(n.material || [])) { if (!m || m === TYRE_MAT || m === wheelMat || m === darkMat || m === REAR_MAT) continue; if (m.map && m.map !== LIVERY.tex && m.map.dispose) m.map.dispose(); if (m.dispose) m.dispose(); } } }); }
+  for (const m of [].concat(n.material || [])) { if (!m || m === TYRE_MAT || m === wheelMat || m === darkMat || m === REAR_MAT || m === TOY.base || m === TOY.chrome) continue; if (m.map && m.map !== LIVERY.tex && m.map.dispose) m.map.dispose(); if (m.dispose) m.dispose(); } } }); }
 
 /* ---------- the race ---------- */
 const race = { phase: "lineup", t: 0, gateT: -1, ts: 1, slowT: 0, photo: false, heat: 0, cars: [], results: [], over: false, endT: 0, lastLead: null, focus: null };
