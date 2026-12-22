@@ -71,3 +71,7 @@ A new game, built from scratch. Only the cars and the 22 drivers come from F1 Be
 ## Camera fix (Dec 21)
 - Cause: roadside and finish cameras were placed before the town was built and never checked, so houses, lamps, stands and the hill could block them. The finish camera during the race hid the cars crossing the line, so a race looked like it never finished.
 - Fix: every roadside camera spot is checked for a clear view (hill, buildings, dinosaurs, trees, lamps, signs, stands, people) before use; a camera that loses sight of the cars cuts away. Finish and after-race cameras are checked the same way. Spots are worked out a little each frame and kept on the device.
+
+## Tracks and car damage (Dec 22)
+- Three tracks, picked in the box at the start of a tournament (first qualifying heat): Mountain road (unchanged), Snowy pass (mirrored, steeper, tighter, snow, white roofs, falling snow) and Desert canyon (long sweeping bends, sand, adobe, cacti). Same 14 pieces in the same order, so corner names, signs and calls fit. The pick is kept on the device and the page restarts on the new track. Best times and checked camera spots are kept per track.
+- Car damage, looks only (race physics unchanged): off the mountain, a roll or a head-on divider hit throws bits of wing (and, except the divider, a wheel) off the car; the car carries dents and darker scuffs into its later heats of the same tournament, more with each crash (up to 3).
